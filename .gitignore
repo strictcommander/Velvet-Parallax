@@ -358,3 +358,4 @@
 !/flightlab/src/parallel.py
 !/flightlab/src/worker.py
 !/flightlab/src/figures.py
+!/flightlab/src/landmark_net.py
