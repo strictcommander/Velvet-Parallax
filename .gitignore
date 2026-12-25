@@ -316,3 +316,6 @@
 !/v6/tests/test_training_loss.py
 !/v6/tests/阶段记录_20261125.md
 !/v6/说明.md
+!/flightlab/
+!/flightlab/src/
+!/flightlab/src/colmap_probe.py
