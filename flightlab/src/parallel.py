@@ -10,7 +10,7 @@ def workers(log,n,gate):
     workfile=Path(__file__).with_name('worker.py')
     try:
         for k in range(n):
-            p=subprocess.Popen([sys.executable,'-Bu',str(workfile),str(log.out/'frozen.npz'),str(gate)],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=sys.stderr,text=True,bufsize=1)
+            p=subprocess.Popen([sys.executable,'-Bu',str(workfile),str(log.out/'frozen.npz'),str(gate),'exact' if log.version in ('v8.6','v8.7') else 'classic'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=sys.stderr,text=True,bufsize=1)
             tasks.append(p)
         for p in tasks:
             if p.stdout.readline().strip()!='ready':raise RuntimeError('测量进程未启动')
@@ -115,9 +115,9 @@ def short_read(path):
     _,small,at,s,b=disk(path)
     return small.copy(),at,s,b
 def run_offline(version,calibration,n=6,groups=4,prefetch=2):
-    if version not in ('v8.3','v8.4'):raise ValueError('并行程序版本无效')
+    if version not in ('v8.3','v8.4','v8.7'):raise ValueError('并行程序版本无效')
     if n<1 or groups<1 or not 1<=prefetch<=len(FRAMES):raise ValueError('并行数必须为正')
-    split=version=='v8.4'
+    split=version in ('v8.4','v8.7')
     if split:
         from quarter import file_disk
         reader,mode,depth,ahead=file_disk,camera_split,groups,prefetch

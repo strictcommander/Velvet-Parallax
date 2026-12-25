@@ -61,7 +61,7 @@ def triple(Ps,X,T,P,epi,span):
     ix,jx=np.nonzero(np.max(np.abs(widths[:,None]-spans),axis=-1)<=span)
     for i,j in zip(ix,jx):
         yield rigid3d(X[perms[j]],tri[i])
-def assign(Ps,X,T,P,gate):
+def assign(Ps,X,T,P,gate,solver=optimize):
     C=centers(T)
     proposals={}
     tested=set()
@@ -70,7 +70,7 @@ def assign(Ps,X,T,P,gate):
             if key in tested:continue
             tested.add(key)
             x=observation(key,Ps)
-            fit=optimize(X,x,T,P,A)
+            fit=solver(X,x,T,P,A)
             if fit is None:continue
             pose,e,sens=fit
             if e.max()>gate or map_one(pose,Ps,X,T,P,C,gate)!=key:continue

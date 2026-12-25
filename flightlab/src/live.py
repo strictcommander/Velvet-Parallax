@@ -98,15 +98,16 @@ def replay_ordered(log,model,X,T,P,send,pace):
     log.flush()
     print('timing',wall,stats_ms,status['under_80_ms'])
     return y,A,S
-def live(calibration,n):
-    with Session('v8.5','原速逐帧回放',2944) as log:
+def live(calibration,n,version='v8.5'):
+    if version not in ('v8.5','v8.6'):raise ValueError('版本格式')
+    with Session(version,'原速逐帧回放',2944) as log:
         with log.stage('load'):
             d=np.load(calibration)
             P=d['P'];T=d['T'];X=estimate(T,P,legacy(),validation_frames())
             model=infer(LAB/'work'/'v8_HeatmapCNN')
             detect(model,np.zeros((4,750,1024),np.uint8))
             torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
-            save(log.out/'configuration.json',dict(version='v8.5',model='v8_HeatmapCNN',processes=n,causal=True,
+            save(log.out/'configuration.json',dict(version=version,model='v8_HeatmapCNN',processes=n,causal=True,
                 calibration=str(Path(calibration).resolve().relative_to(ROOT)),cameras=CAMS,identities=MARKS,gate_px=14,
                 timestamp_hz=10**9,raw_format='frame, stamps, xy=[[camera,identity,x,y]], position_m, angles_deg=[roll,pitch,yaw]'))
             np.savez(log.out/'frozen.npz',body=X,T=T,P=P)
@@ -131,4 +132,4 @@ def live(calibration,n):
                         np.testing.assert_allclose(angles(A[i]),event['angles_deg'])
             q=score(y);save(log.out/'quality.json',q)
             print('verified',len(FRAMES),int(np.isfinite(y[...,0]).sum()))
-if __name__=='__main__':live(sys.argv[1],int(sys.argv[2]))
+if __name__=='__main__':live(sys.argv[1],int(sys.argv[2]),*sys.argv[3:])

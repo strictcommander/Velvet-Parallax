@@ -69,11 +69,13 @@ def _gradient(gx,gy,img,initial,border):
     rms=float(np.sqrt(np.mean((dist/grad)**2)))
     if not np.isfinite(rms):return None
     return center,r,R,deg,rms,float(contrast[i].mean()),len(i)
-def fit(gray,uv):
+def fit(gray,uv,packed=False):
     x,y=np.rint(uv).astype(int)
     left=max(0,x-72);top=max(0,y-72)
     img=gray[top:y+73,left:x+73]
     if min(img.shape)<75:return None
+    # 倒序 BMP 的负行跨度会在每次阈值处理时触发转换。只连续化当前窗口，原像素值不变。
+    if packed:img=np.ascontiguousarray(img)
     seed=uv-[left,top]
     proposals=list(_regions(img,seed))
     if not proposals:return None
@@ -111,10 +113,10 @@ def maxima(pts):
                     del cells[adj]
         count=len(queue)
         yield sum(a for a,b in queue)/count,sum(b for a,b in queue)/count,peak
-def measure(pair):
+def measure(pair,packed=False):
     gray,pts=pair
     answers=[]
     for x,y,p in maxima(pts):
-        result=fit(gray,np.array([x,y]))
+        result=fit(gray,np.array([x,y]),packed)
         if result is not None:answers.append([float(p),*result])
     return answers

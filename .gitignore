@@ -371,3 +371,4 @@
 !/flightlab/src/causal.py
 !/flightlab/src/live.py
 !/flightlab/src/merge_pose.py
+!/flightlab/src/differential.py
