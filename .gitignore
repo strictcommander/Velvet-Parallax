@@ -334,3 +334,7 @@
 !/flightlab/src/board.py
 !/flightlab/src/recording.py
 !/flightlab/src/replay_clips.py
+!/flightlab/src/clip_edges.py
+!/flightlab/src/replay.py
+!/flightlab/src/deliver.py
+!/flightlab/src/coverage_report.py
