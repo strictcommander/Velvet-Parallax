@@ -361,3 +361,6 @@
 !/flightlab/src/landmark_net.py
 !/flightlab/src/natural.py
 !/flightlab/src/texture_pose.py
+!/flightlab/src/area.cpp
+!/flightlab/src/compile_area.sh
+!/flightlab/src/quarter.py

@@ -8,15 +8,23 @@ from tracks import CAMS,files
 from recording import now
 from landmark_measure import measure
 from fast_assign import assign
+def one_cam(cam,frame,xy):
+    # 父进程已验证 BMP 规格，此处只把局部测量所需区域映射到内存中。
+    gray=np.memmap(files(cam,frame),dtype=np.uint8,mode='r',offset=1078,shape=(3000,4096))[::-1]
+    return measure((gray,np.asarray(xy,dtype=float).reshape(-1,3)))
 def compute(job,X,T,P,gate):
     stamp=perf_counter()
     frame,co=job
-    fine=[]
-    for cam,xy in zip(CAMS,co,strict=True):
-        # 父进程已验证原图格式，读取系统页缓存中的原始灰度，仅映射本图需要访问的区域。
-        gray=np.memmap(files(cam,frame),dtype=np.uint8,mode='r',offset=1078,shape=(3000,4096))[::-1]
-        fine.append(measure((gray,np.asarray(xy,dtype=float).reshape(-1,3))))
-        del gray
+    if isinstance(co,dict):
+        # 同一时间的四机任务可以同时执行，物理身份分配要等四路全部返回。
+        if co['kind']=='measure':
+            values=one_cam(CAMS[co['i']],frame,co['peaks'])
+            return [frame,co['i'],values,stamp,perf_counter()]
+        if co['kind']!='assign':raise ValueError('未知测量阶段')
+        fine=co['points']
+    else:
+        fine=[one_cam(cam,frame,xy) for cam,xy in zip(CAMS,co,strict=True)]
+    if len(fine)!=len(CAMS):raise ValueError('四路帧未收齐')
     views=[np.array(q,dtype=float).reshape(-1,8) for q in fine]
     t=perf_counter()
     sol=assign(views,X,T,P,gate) if sum(map(len,views))>=4 else None

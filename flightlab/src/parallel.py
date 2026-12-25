@@ -1,7 +1,6 @@
-"""v8.3。四路热图在 GPU 上成批提取，原图测量及几何求解跨进程并行。"""
+"""v8.3 与 v8.4。四路热图在 GPU 上成批提取，原图测量及几何求解跨进程并行。"""
 from stream import *
 from queue import SimpleQueue
-from concurrent.futures import wait
 import contextlib
 @contextlib.contextmanager
 def workers(log,n,gate):
@@ -33,7 +32,22 @@ def workers(log,n,gate):
         codes=[p.wait() for p in tasks]
         for p in tasks:p.stdout.close()
         if any(codes):raise ChildProcessError(codes)
-def pipeline_parallel(log,model,X,T,P,gate,reader,dispatch,parallel=6,ahead=2):
+@contextlib.contextmanager
+def camera_split(log,n,gate):
+    with workers(log,n,gate) as invoke,ThreadPoolExecutor(max_workers=n) as pool:
+        def dispatch(frame,co):
+            if len(co)!=len(CAMS):raise ValueError('输入需要四路相机')
+            tasks=[pool.submit(invoke,frame,dict(kind='measure',i=i,peaks=p)) for i,p in enumerate(co)]
+            result=[q.result() for q in tasks]
+            if [x[1] for x in result]!=list(range(4)):raise ValueError('相机顺序错误')
+            start=min(x[3] for x in result)
+            middle=max(x[4] for x in result)
+            fine=[x[2] for x in result]
+            _,check,answer,t0,t1,end,ready=invoke(frame,dict(kind='assign',points=fine))
+            if check!=fine:raise ValueError('进程通信中观测数据不一致')
+            return frame,fine,answer,start,middle,end,ready
+        yield dispatch
+def pipeline_parallel(log,model,X,T,P,gate,reader,dispatch,parallel=6,ahead=2,processes=None):
     stamp,relative=ticks()
     N=len(FRAMES)
     initial=np.full((N,4,4,2),np.nan);A=np.full((N,3,4),np.nan);S=np.full((N,6),np.nan)
@@ -83,7 +97,7 @@ def pipeline_parallel(log,model,X,T,P,gate,reader,dispatch,parallel=6,ahead=2):
     elapsed=end-start
     ready=now()
     for i,row in enumerate(per):row.extend([int(np.isfinite(y[i,:,:,0]).sum()),ready])
-    table(log.art/'分阶段计时.csv','帧号,最早读取_北京时间,本组初报_北京时间,组内读图及缩小_秒,预取排队_秒,传输_秒,特征提取_秒,联合处理_秒,输出头_秒,网络含峰值_秒,进程排队_秒,灰度测量_秒,身份与位姿_秒,各计算阶段合计_秒,读取到本组初报_秒,初报点数,最终有效点数,全段终报_北京时间'.split(','),per)
+    table(log.art/'分阶段计时.csv','帧号,最早读取_北京时间,本组初报_北京时间,组内读图及缩小_秒,预取排队_秒,传输_秒,特征提取_秒,联合处理_秒,输出头_秒,网络含峰值_秒,进程排队_秒,四机灰度测量跨度_秒,身份与位姿含通信等待_秒,网络及测量解算跨度之和_秒,读取到本组初报_秒,初报点数,最终有效点数,全段终报_北京时间'.split(','),per)
     save(log.out/'tracks.json',meta)
     np.savez(log.out/'anchors.npz',obs=initial,poses=A,sensitivity=S)
     np.savez(log.out/'association.npz',obs=y,poses=poses,sensitivity=sens,body=X,T=T,P=P,seconds=elapsed)
@@ -91,7 +105,7 @@ def pipeline_parallel(log,model,X,T,P,gate,reader,dispatch,parallel=6,ahead=2):
     status=dict(wall_seconds=elapsed,aggregate_images_per_second=N*4/elapsed,groups_per_second=N/elapsed,recognition_complete=True,
                 pre_graph_seconds=middle-start,graph_seconds=end-middle,per_group_compute_sum_seconds=sum(r[13] for r in per),
                 initial_ready_ms={str(k):float(np.percentile(lat*1000,k)) for k in (50,95,99,100)},
-                network_seconds=sum(r['total_seconds'] for r in log.calls),prefetch_groups=ahead,processes=parallel,
+                network_seconds=sum(r['total_seconds'] for r in log.calls),prefetch_groups=ahead,processes=parallel if processes is None else processes,max_pending_groups=parallel+1,
                 note='含读取、传输、网络、原图测量、物理身份、位姿和跨帧确认。预热及导出另计。初报含排队，终报在整段视频后产生。')
     log.update(**status)
     save(log.out/'recognition_complete.json',status)
@@ -100,8 +114,15 @@ def pipeline_parallel(log,model,X,T,P,gate,reader,dispatch,parallel=6,ahead=2):
 def short_read(path):
     _,small,at,s,b=disk(path)
     return small.copy(),at,s,b
-def run_offline(version,calibration,n=6):
-    if not version.startswith('v8.') or not version[3:].isdigit():raise ValueError('版本格式')
+def run_offline(version,calibration,n=6,groups=4,prefetch=2):
+    if version not in ('v8.3','v8.4'):raise ValueError('并行程序版本无效')
+    if n<1 or groups<1 or not 1<=prefetch<=len(FRAMES):raise ValueError('并行数必须为正')
+    split=version=='v8.4'
+    if split:
+        from quarter import file_disk
+        reader,mode,depth,ahead=file_disk,camera_split,groups,prefetch
+    else:
+        reader,mode,depth,ahead=short_read,workers,n,2
     with Session(version,'并行四机回放',2944) as log:
         with log.stage('load'):
             d=np.load(calibration)
@@ -109,13 +130,13 @@ def run_offline(version,calibration,n=6):
             model=infer(LAB/'work'/'v8_HeatmapCNN')
             save(log.out/'configuration.json',dict(version=version,gate_px=14,measurement='landmark_measure',association='fast_assign',
                calibration=str(Path(calibration).resolve().relative_to(ROOT)),model='v8_HeatmapCNN',timestamp_hz=1000000000,cameras=CAMS,
-               identities=MARKS,processes=n,scale='首对相机历史基线',origin='地面胶带内框中心',template_source='v5训练块三角测量'))
+               identities=MARKS,processes=n,parallel_groups=depth,prefetch=ahead,layout=mode.__name__,reader=reader.__name__,scale='首对相机历史基线',origin='地面胶带内框中心',template_source='v5训练块三角测量'))
             np.savez(log.out/'frozen.npz',body=X,T=T,P=P)
             detect(model,np.zeros((4,750,1024),np.uint8))
             torch.cuda.synchronize();torch.cuda.reset_peak_memory_stats()
-        with workers(log,n,14.) as send:
+        with mode(log,n,14.) as send:
             with log.stage('recognition'):
-                y,A,S=pipeline_parallel(log,model,X,T,P,14.,short_read,send,n)
+                y,A,S=pipeline_parallel(log,model,X,T,P,14.,reader,send,depth,ahead,n)
         with log.stage('export'):
             export(log,y,A,S,X,T,P)
             log.update(export_complete=True)
@@ -125,4 +146,4 @@ def run_offline(version,calibration,n=6):
             q=score(y)
             save(log.out/'quality.json',q)
             for k in ['v4_all','v5_all','v1_semi_all']:print(k,q[k])
-if __name__=='__main__':run_offline(sys.argv[1],sys.argv[2],int(sys.argv[3]))
+if __name__=='__main__':run_offline(sys.argv[1],sys.argv[2],int(sys.argv[3]),*map(int,sys.argv[4:]))
