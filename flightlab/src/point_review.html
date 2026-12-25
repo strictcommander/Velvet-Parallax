@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>白点原图复核 · Velvet Parallax</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b151d;color:#edf4f6;font:15px/1.65 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}main{max-width:1130px;margin:auto;padding:clamp(14px,3vw,38px)}header,.pair,nav,.tools{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding:0 0 18px;border-bottom:1px solid #2a414d}h1,h2,p{margin:0}h1{font-size:24px;font-weight:600}h2{font-size:19px}small,p,.soft,dt{color:#a3b6c2}small{letter-spacing:.06em}b,.a{color:#79e5d3}.b{color:#ffc472}.c{color:#c7adff}button,select,input{font:inherit;accent-color:#7fe4ce}button,select{color:inherit;background:#13242e;border:1px solid #2d4552;border-radius:5px;cursor:pointer;padding:7px 12px}button:disabled{opacity:.32;cursor:default}button:hover:not(:disabled),button.sel{background:#1c3e43;color:#90f0df;border-color:#499d92}nav{justify-content:flex-start;gap:8px;margin:20px 0}nav span{margin-left:10px}section{display:grid;grid-template-columns:minmax(0,1.23fr) minmax(335px,1fr);gap:clamp(16px,3vw,32px)}figure{margin:0}canvas{display:block;width:100%;height:auto;aspect-ratio:1;max-height:65vh;object-fit:contain;background:#060c11;border:1px solid #2b404b;border-radius:5px}.tools{font-size:14px;margin-top:11px;justify-content:flex-start}article{padding:3px 0}dd{margin:0}dl{display:grid;grid-template-columns:1fr auto;gap:12px;margin:15px 0;padding:15px 0;border-block:1px solid #2b404b}dd{font:15px/1.65 ui-monospace,Consolas,monospace}#dist{font:500 38px/1.5 ui-monospace,monospace;display:inline-block;margin-right:8px}#path{overflow-wrap:anywhere;font:14px/1.6 ui-monospace,monospace}#advance{flex:1;min-width:70px;width:100%}#panel{margin:14px 0 8px}.tiny{font-size:13px;line-height:1.75}.label{color:#bfd3dd}.note{margin-top:16px;border-top:1px solid #2a414d;padding-top:14px}.pair select{max-width:100%}input[type=checkbox]{vertical-align:middle}.tools label{cursor:pointer}.hide{display:none}
+@media(max-width:780px){section{display:block}article{margin-top:16px}nav{gap:7px}nav button{font-size:13px;padding:6px 8px}nav span{margin-left:5px}.pair{gap:9px}h1{font-size:21px}canvas{max-height:58vh}.tools{gap:8px}select{font-size:14px}}
+</style></head>
+<body><main>
+<header><div><h1>白点原图复核</h1><small>Velvet Parallax</small></div><div id="scope" class="soft"></div></header>
+<nav id="filter" aria-label="筛选记录"></nav>
+<section><figure><canvas id="photo" width="1152" height="1152" aria-label="灰度原图与白点中心对照"></canvas>
+<div class="tools"><label class="a"><input type="checkbox" id="curr" checked> 跟踪中心</label><label class="b"><input type="checkbox" id="ind" checked> 独立估计</label><label class="c"><input type="checkbox" id="old"> 早期版本</label><label><input type="checkbox" id="grid" checked> 网格</label><button id="toggle">只看原图</button></div></figure>
+<article>
+<div class="pair"><h2 id="where"></h2><span id="kind" class="b"></span></div>
+<div id="panel" class="pair"><button id="prev" aria-label="上一处">←</button><input id="advance" type="range" min="0" step="1" value="0" aria-label="逐条查看"><button id="next" aria-label="下一处">→</button><span id="count"></span></div>
+<div class="pair"><select id="pick" aria-label="选择帧与相机"></select><select id="order" aria-label="排序"><option value="gap">偏差从大到小</option><option value="frame">按时间顺序</option></select></div>
+<div style="margin-top:14px"><span id="dist"></span><span class="soft">中心距离 · px</span></div>
+<dl><dt class="a" id="currName"></dt><dd id="point"></dd><dt class="b">独立估计</dt><dd id="ref"></dd><dt class="c" id="oldName"></dt><dd id="oldpoint"></dd><dt>原图网格</dt><dd id="cell"></dd></dl>
+<p class="label" id="reason"></p><p id="path"></p>
+<p class="tiny note">十字标出跟踪中心，圆圈标出独立估计，虚线框是预先指定的 64 × 64 像素区域。坐标从原图左上角起算。按 ← → 切换样本，按空格切换原图。</p>
+</article></section>
+<p id="footer" class="tiny note"></p>
+</main><script>
+'use strict';
+const pack=/*ROWS*/null;
+const $=id=>document.getElementById(id),set=(id,value)=>$(id).textContent=value;
+const marks={main_left:'左主翼',main_right:'右主翼',tail_left:'左尾翼',tail_right:'右尾翼'};
+let rows=[],current=0,active=null,raw=false,photo;
+const order=['格内超过 1 px','中心格外','独立未解','补充对照','旧版独有'];
+const categories=order.filter(k=>pack.images.some(r=>r.kind===k));
+const coords=x=>x?x.map(i=>i.toFixed(3)).join(', '):'—';
+const opt=(s,i)=>new Option(s,i);
+function paint(){
+ const r=rows[current],c=$('photo'),g=c.getContext('2d');
+ if(!photo||!photo.complete||!photo.naturalWidth)return;
+ const [w,h]=r.size,s=Math.min(c.width/w,c.height/h);
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
+ g.setTransform(s,0,0,s,(c.width-s*w)/2,(c.height-s*h)/2);
+ g.imageSmoothingEnabled=false;g.drawImage(photo,0,0,w,h);
+ if(raw)return;
+ const at=p=>[p[0]-r.origin[0]+.5,p[1]-r.origin[1]+.5];
+ if($('grid').checked){g.strokeStyle='#ffffffbf';g.lineWidth=.48;g.setLineDash([2.4,1.7]);g.strokeRect(r.cell[0]*64-r.origin[0],r.cell[1]*64-r.origin[1],64,64);g.setLineDash([])}
+ for(const [id,p,color] of [['old',r.old,'#bd96fc'],['ind',r.ref,'#ffbb4d'],['curr',r.point,'#36ffdb']]){
+  if(!p||!$(id).checked)continue;
+  const [x,y]=at(p);g.beginPath();
+  if(id==='ind')g.arc(x,y,4.3,0,Math.PI*2);
+  else if(id==='old')g.rect(x-3,y-3,6,6);
+  else for(const t of [-1,1]){g.moveTo(x+t*1.1,y);g.lineTo(x+t*6,y);g.moveTo(x,y+t*1.1);g.lineTo(x,y+t*6)}
+  g.lineWidth=1.35;g.strokeStyle='#0009';g.stroke();g.strokeStyle=color;g.lineWidth=.72;g.stroke();
+ }
+}
+function show(i){
+ current=Math.max(0,Math.min(i,rows.length-1));
+ const r=rows[current];$('pick').value=current;$('advance').value=current;
+ $('prev').disabled=current===0;$('next').disabled=current===rows.length-1;
+ set('where','帧 '+r.frame+' · '+marks[r.marker]);set('kind',r.kind);set('count',(current+1)+' / '+rows.length);
+ set('dist',r.dist===null?'—':r.dist.toFixed(3));
+ set('point',coords(r.point));set('ref',coords(r.ref));set('oldpoint',coords(r.old));set('cell',r.cell.join(', '));
+ set('reason',r.category+' · '+r.agreement);set('path',r.raw_image);
+ const img=photo=new Image();img.onload=()=>{if(photo===img)paint()};img.src='data:image/png;base64,'+r.image;
+}
+function select(kind){
+ active=kind;const byGap=$('order').value==='gap';
+ rows=pack.images.filter(r=>r.kind===kind);if(byGap)rows.sort((a,b)=>(b.dist??-1)-(a.dist??-1));
+ for(const b of $('filter').children)b.classList.toggle('sel',b.dataset.kind===kind);
+ $('advance').max=rows.length-1;$('pick').replaceChildren(...rows.map((r,i)=>opt(r.camera+' · '+r.frame+' · '+marks[r.marker],i)));show(0);
+}
+for(const k of categories){
+ const b=document.createElement('button');b.dataset.kind=k;b.textContent=k;
+ const n=document.createElement('span');n.textContent=pack.images.filter(r=>r.kind===k).length;b.append(n);
+ b.onclick=()=>select(k);$('filter').append(b)
+}
+for(const id of ['curr','old','ind','grid'])$(id).onchange=()=>{if(raw)$('toggle').click();else paint()};
+$('toggle').onclick=()=>{raw=!raw;set('toggle',raw?'显示标记':'只看原图');paint()};
+$('prev').onclick=()=>show(current-1);$('next').onclick=()=>show(current+1);
+$('advance').oninput=e=>show(+e.target.value);$('pick').onchange=e=>show(+e.target.value);$('order').onchange=()=>select(active);
+document.addEventListener('keydown',e=>{
+ if(/^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName))return;
+ if(['ArrowLeft','ArrowRight',' '].includes(e.key)){e.preventDefault();if(e.key===' ')$('toggle').click();else show(current+(e.key==='ArrowLeft'?-1:1))}
+});
+set('currName',pack.source+' 跟踪');set('oldName',pack.old+' 对照');
+set('scope',pack.source+' · 全部有效点 '+pack.n.toLocaleString('zh-CN')+' · 局部图 '+pack.images.length);
+set('footer','局部图包括两版出现差异或独立求解不确定的位置。补充对照含当前版本格内差不超过 1 px、但早期结果或更大搜索区仍需对照的样本。中心距离仅表示两种算法的差异。未解位置保留原图。');
+select(categories[0]);
+</script></body></html>

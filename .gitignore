@@ -374,3 +374,5 @@
 !/flightlab/src/differential.py
 !/flightlab/src/depth_check.py
 !/flightlab/src/back_full.py
+!/flightlab/src/point_review.py
+!/flightlab/src/point_review.html
