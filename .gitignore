@@ -324,3 +324,6 @@
 !/flightlab/src/geometry.py
 !/flightlab/src/adjust.py
 !/flightlab/src/open_tracks.py
+!/flightlab/src/idle.py
+!/flightlab/src/heat.py
+!/flightlab/src/measure.py
