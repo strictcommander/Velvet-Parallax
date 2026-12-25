@@ -21,8 +21,7 @@ def estimate(T,P,obs,val):
     print('shape RMS mm',np.sqrt(np.mean((samples-body)**2,(0,1)))*1000)
     return body
 def camera(P):
-    f,cx,cy,k=P
-    return np.array([[f,0,cx],[0,f,cy],[0,0,1.]]),np.array([k,0,0,0.])
+    return lens(P)
 def pnp(X,y,T,P):
     K,d=camera(P)
     n,rvec,tvec,err=cv2.solvePnPGeneric(X,y,K,d,flags=cv2.SOLVEPNP_SQPNP)

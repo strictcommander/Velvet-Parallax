@@ -48,8 +48,9 @@ def export(log,y,poses,sensitivity,X,T,P):
     table(log.art/'采集时间.csv','相机,帧号,原始时间戳,相对时间_秒,图片名'.split(','),hist)
     table(log.art/'飞机四点三维坐标.csv','帧号,相对时间_秒,身份,标记编号,观测相机数,三角测量X_m,三角测量Y_m,三角测量Z_m,最大重投影误差_px,刚体X_m,刚体Y_m,刚体Z_m,位姿来源'.split(','),xyz)
     table(log.art/'飞机位置与姿态.csv',['帧号','相对时间_秒',*[c+'_原始时间戳' for c in CAMS],'来源','相机数','识别点数','直接重建点数','X_m','Y_m','Z_m','横滚角_deg','俯仰角_deg','偏航角_deg','刚体重投影RMSE_px','X灵敏度_mm每px','Y灵敏度_mm每px','Z灵敏度_mm每px'],records)
-    table(log.art/'相机参数.csv','相机,f_px,cx_px,cy_px,k1,中心X_m,中心Y_m,中心Z_m'.split(','),[[c,*P[i],*centers(T)[i]] for i,c in enumerate(CAMS)])
-    save(log.art/'相机内外参.json',{c:dict(R=T[i,:,:3].tolist(),t_m=T[i,:,3].tolist(),center_m=centers(T)[i].tolist(),K=camera(P[i])[0].tolist(),distortion=camera(P[i])[1].tolist()) for i,c in enumerate(CAMS)})
+    model={4:'SIMPLE_RADIAL',5:'RADIAL'}[P.shape[1]]
+    table(log.art/'相机参数.csv','相机,模型,f_px,cx_px,cy_px,k1,k2,中心X_m,中心Y_m,中心Z_m'.split(','),[[c,model,*P[i,:4],camera(P[i])[1][1],*centers(T)[i]] for i,c in enumerate(CAMS)])
+    save(log.art/'相机内外参.json',{c:dict(model=model,R=T[i,:,:3].tolist(),t_m=T[i,:,3].tolist(),center_m=centers(T)[i].tolist(),K=camera(P[i])[0].tolist(),distortion=camera(P[i])[1].tolist()) for i,c in enumerate(CAMS)})
     np.savez(log.art/'world.npz',xyz=direct,fitted=fitted,euler=eulers,stamp=stamp,t=times,reprojection=err,pose_error=re)
     save(log.out/'export_complete.json',dict(frames=len(records),observations=len(rows),identified=int(visible.sum()),
          pose=int(ok_pose.sum()),multiview_pose=int((ok_pose&(nviews>=2)).sum()),single_camera_pose=int((ok_pose&(nviews==1)).sum()),

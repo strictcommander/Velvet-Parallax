@@ -29,11 +29,22 @@ def world(T,prior):
     Q=np.array([[1,0,0],[0,0,1],[0,-1,0.]])@T[0,:,:3]
     R=T[:,:,:3]@Q.T
     return np.concatenate((R,(-R@(Q@((C-C[0])*scale).T).T[:,:,None])),axis=-1),scale
+def lens(p):
+    # SIMPLE_RADIAL 等同于 RADIAL 的 k2 恒为零。相机模型未声明时不推测参数。
+    if len(p)==4:
+        f,cx,cy,k1=p
+        k2=0.
+    elif len(p)==5:f,cx,cy,k1,k2=p
+    else:raise ValueError('仅接受 SIMPLE_RADIAL 或 RADIAL 参数')
+    return np.array([[f,0,cx],[0,f,cy],[0,0,1.]]),np.array([k1,k2,0.,0.])
 def project(X,T,P):
     v=np.einsum('...j,cij->...ci',X,T[:,:,:3])+T[:,:,3]
     z=v[...,2]
     y=v[...,:2]/z[...,None]
-    rad=1+(y*y).sum(-1)*P[:,3]
+    r2=(y*y).sum(-1)
+    if P.shape==(4,4):rad=1+r2*P[:,3]
+    elif P.shape==(4,5):rad=1+r2*(P[:,3]+r2*P[:,4])
+    else:raise ValueError('四机的径向参数维度需要一致')
     return y*(P[:,0]*rad)[...,None]+P[:,1:3],z
 def triangulate(x,T,P):
     # 保留每时刻不同视图的直接观测，不引入时间平滑或插值。
@@ -41,9 +52,9 @@ def triangulate(x,T,P):
     x=x.reshape(-1,4,2)
     z=np.zeros((len(x),4,2),float)
     ok=np.isfinite(x).all(-1)
-    for i,(f,cx,cy,k) in enumerate(P):
-        K=np.array([[f,0,cx],[0,f,cy],[0,0,1.]])
-        z[:,i]=cv2.undistortPoints(x[:,i].copy(),K,np.array([k,0,0,0.])).reshape(-1,2)
+    for i,p in enumerate(P):
+        K,d=lens(p)
+        z[:,i]=cv2.undistortPoints(x[:,i].copy(),K,d).reshape(-1,2)
     X=np.full((len(x),3),np.nan)
     use=ok.sum(1)>=2
     if use.any():
