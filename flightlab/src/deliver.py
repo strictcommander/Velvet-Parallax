@@ -4,7 +4,7 @@ from body import *
 from eval_marks import validation
 def validrow(a):
     return [float(z) if np.isfinite(z) else '' for z in a]
-def export(log,y,poses,sensitivity,X,T,P,outline=None):
+def export(log,y,poses,sensitivity,X,T,P,outline=None,coordinate_source='heatmap_gray_edge'):
     stamp,rel=ticks()
     times=timing()
     direct,err=triangulate(y.transpose(0,2,1,3),T,P)
@@ -35,7 +35,7 @@ def export(log,y,poses,sensitivity,X,T,P,outline=None):
                 ok=visible[i,c,m]
                 p,q=validrow(y[i,c,m])
                 reason='' if ok else 'missing_or_ambiguous'
-                rows.append([cam,frame,stamp[i,c],name,m+1,bool(ok),p,q,'heatmap_gray_edge' if ok else '',log.version])
+                rows.append([cam,frame,stamp[i,c],name,m+1,bool(ok),p,q,coordinate_source if ok else '',log.version])
                 status.append([cam,frame,stamp[i,c],name,bool(ok),'accepted' if ok else 'unconfirmed',reason,log.version])
                 xy.append([files(cam,frame).name,cam,m+1,name,['左主翼','右主翼','左尾翼','右尾翼'][m],int(ok),'accepted' if ok else 'unconfirmed',
                            p,2999-q if ok else '',p,q,int(ok),reason,rel[i,c],stamp[i,c]])
