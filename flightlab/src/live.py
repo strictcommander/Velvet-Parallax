@@ -5,7 +5,7 @@ from causal import Forward
 from body import angles
 from queue import Queue
 import threading
-def replay_ordered(log,model,X,T,P,send,pace):
+def replay_ordered(log,model,X,T,P,send,pace,*,history=None):
     stamp,rel=ticks()
     freq=timing()
     inputs=Queue()
@@ -13,7 +13,7 @@ def replay_ordered(log,model,X,T,P,send,pace):
     y=np.full((n,4,4,2),np.nan)
     A=np.full((n,3,4),np.nan)
     S=np.full((n,6),np.nan)
-    history=Forward(X,T,P,14.)
+    if history is None:history=Forward(X,T,P,14.)
     stages=[]
     capacity=threading.BoundedSemaphore(12)
     cancel=threading.Event()

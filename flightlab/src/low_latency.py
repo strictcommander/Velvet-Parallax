@@ -71,7 +71,7 @@ def identify(frame, fine, seeds):
 
 
 @contextmanager
-def peak_pool(X, T, P, gate, n, parallel_seeds=False):
+def peak_pool(X, T, P, gate, n, parallel_seeds=False, *, with_pool=False):
     if n < 1:
         raise ValueError('测量进程数必须为正')
     ctx = get_context('spawn')
@@ -104,7 +104,7 @@ def peak_pool(X, T, P, gate, n, parallel_seeds=False):
                 raise ValueError('求解时观测顺序发生变化')
             return frame, fine, answer, min(first, default=begin), max(last, default=begin), end, stamp
 
-        yield dispatch
+        yield (dispatch,pool) if with_pool else dispatch
 
 
 def check_stream(path, y, poses):
