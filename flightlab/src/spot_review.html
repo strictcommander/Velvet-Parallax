@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark">
+<title>白点精度与原图 · Velvet Parallax</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a151d;color:#ecf3f5;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1160px,94vw);margin:clamp(16px,3vh,38px) auto}header,.toolbar,.title,nav,.legend,.pager{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:21px;font-weight:580}small,.note,p{color:#aabdc8}header{padding-bottom:16px;border-bottom:1px solid #2d414e}
+small{letter-spacing:.08em}nav{justify-content:flex-start;gap:7px;margin:17px 0}
+button,select,input{font:inherit;accent-color:#65ddca}button,select{padding:7px 11px;color:inherit;background:#132531;border:1px solid #335060;border-radius:5px;cursor:pointer;min-width:0;max-width:100%}button:disabled{opacity:.36;cursor:default}
+button.sel,button:hover:not(:disabled){color:#83f5e1;border-color:#428b84;background:#104041}nav span{margin-left:9px;font-size:13px}
+section{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(375px,1fr);gap:clamp(18px,3vw,38px)}
+canvas{display:block;max-width:100%;width:min(100%,62vh);margin:auto;background:#050d12;border:1px solid #293d49;aspect-ratio:1}
+figure{margin:0}.legend{justify-content:center;margin-top:12px;font-size:14px;gap:12px}label{cursor:pointer;white-space:nowrap}input{vertical-align:middle}
+.pager{margin:12px 0}input[type=range]{flex:1;min-width:60px}.toolbar select:first-child{flex:1}
+table{border-collapse:collapse;width:100%;margin:18px 0 12px}td,th{text-align:right;padding:7px 2px;border-bottom:1px solid #233944;font-variant-numeric:tabular-nums}
+td:first-child,th:first-child{text-align:left}th{font-size:14px;font-weight:500;color:#9eb5c1}
+b,.mint{color:#79e5d3}.violet{color:#c9b0fd}.amber{color:#ffc16e}.rose{color:#ff9baf}.blue{color:#9dd3ff}
+#coords{margin-top:12px;font:14px/1.9 ui-monospace,Consolas,monospace}#coords div{display:flex;justify-content:space-between;gap:8px}
+#legendNote,#caption{margin-top:10px;font-size:14px}.note{margin-top:18px;border-top:1px solid #2d414e;padding:14px 0;font-size:14px}
+@media(max-width:810px){section{display:flex;flex-direction:column;gap:16px}nav{gap:6px}nav button{font-size:13px;padding:6px 8px}button,select{font-size:14px}canvas{max-height:none}.toolbar select:first-child{flex-basis:210px}h1{font-size:21px}.legend{gap:7px}article{order:2}}
+</style></head><body><main>
+<header><div><h1>白点精度与原图</h1><small>Velvet Parallax　/　v10.2</small></div><p id="scope"></p></header>
+<nav id="filter" aria-label="分组"></nav>
+<section><figure><canvas id="photo" width="1152" height="1152" aria-label="原图像素与中心位置"></canvas>
+<div class="legend"><label class="mint"><input id="point" type="checkbox" checked>新版</label>
+<label class="violet"><input id="old" type="checkbox" checked>原版</label><label class="amber"><input id="ref" type="checkbox" checked>光度</label>
+<label class="rose"><input id="predicted" type="checkbox" checked>留机</label><label class="blue"><input id="edge" type="checkbox">轮廓</label>
+<label><input id="grid" type="checkbox">网格</label><button id="toggle">只看原图</button></div></figure>
+<article><div class="title"><h2 id="where"></h2><span id="total"></span></div>
+<div class="pager"><button id="prev" aria-label="上一项">←</button><input type="range" min="0" max="0" step="1" value="0" id="seek" aria-label="切换白点"><button id="next" aria-label="下一项">→</button></div>
+<div class="toolbar"><select id="pick" aria-label="帧号和相机"></select><select id="order" aria-label="排序"><option>按帧号</option><option>光度差优先</option><option>留机差优先</option></select></div>
+<p id="caption"></p>
+<table><thead><tr><th>差值 / px</th><th>v8.4 原版</th><th class="mint">v8.10 新版</th></tr></thead><tbody id="errors"></tbody></table>
+<div id="coords"></div><p id="legendNote"></p></article></section>
+<p class="note">每项对应同一帧、同一相机、同一物理点，各分组可能重复。重投影使用拍到该点的全部相机。留机预测先去掉当前相机，再用其余至少两台相机的同一白点定位。光度测量从原固定网格搜索，可能落在邻近亮物上。轮廓只用其余三台相机的机翼边线，未通过双向检查时不显示。各项差值均保留原值，空白表示无对应测量。按方向键切换，空格查看原图。</p>
+</main><script>
+'use strict';
+const pack=/*ROWS*/null;
+const $=id=>document.getElementById(id), txt=(id,x)=>$(id).textContent=x;
+const layers=[['point','新版 +','#54ffdb','mint'],['old','原版 □','#ca9cff','violet'],['ref','光度 ○','#ffc168','amber'],['predicted','留机 ×','#ff809f','rose'],['edge','轮廓 ◇','#83c6ff','blue']];
+const names={main_left:'左主翼',main_right:'右主翼',tail_left:'左尾翼',tail_right:'右尾翼'};
+const tabs=['重投影超 1','留机超 1','格内超过 1 px','中心格外','独立未解','重投影降至 1 内','同点留机降至 1 内','格内降至 1 内','与旧标注差超 1','全部局部图'];
+const fmt=x=>x===null?'—':x.toFixed(3);
+let current=0,rows=[],photo=null,raw=false,active=null;
+function paint(){
+ const r=rows[current],c=$('photo'),g=c.getContext('2d');
+ if(!photo||!photo.complete||!photo.naturalWidth)return;
+ const [w,h]=r.size,s=Math.min(c.width/w,c.height/h);
+ g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,c.width,c.height);
+ g.setTransform(s,0,0,s,(c.width-s*w)/2,(c.height-s*h)/2);
+ g.imageSmoothingEnabled=false;g.drawImage(photo,0,0,w,h);
+ if(raw)return;
+ if($('grid').checked){g.strokeStyle='#ffffffbe';g.lineWidth=.5;g.setLineDash([2,1.5]);g.strokeRect(r.cell[0]*64-r.origin[0],r.cell[1]*64-r.origin[1],64,64);g.setLineDash([])}
+ for(const [id,name,color] of [...layers].reverse()){
+  if(!r[id]||!$(id).checked||$(id).disabled)continue;
+  const [x,y]=r[id].map((v,i)=>v-r.origin[i]+.5);g.beginPath();
+  if(id==='old')g.rect(x-3,y-3,6,6);
+  if(id==='ref')g.arc(x,y,4.5,0,Math.PI*2);
+  if(id==='point'||id==='predicted'){
+   g.save();g.translate(x,y);if(id==='predicted')g.rotate(Math.PI/4);
+   for(const d of [-1,1]){g.moveTo(d*1.1,0);g.lineTo(d*6,0);g.moveTo(0,d*1.1);g.lineTo(0,d*6)}g.restore()
+  }
+  if(id==='edge'){g.moveTo(x,y-7);g.lineTo(x+7,y);g.lineTo(x,y+7);g.lineTo(x-7,y);g.closePath()}
+  g.lineWidth=1.2;g.strokeStyle='#000b';g.stroke();g.strokeStyle=color;g.lineWidth=.62;g.stroke();
+ }
+}
+function show(j){
+ current=Math.max(0,Math.min(rows.length-1,j));const r=rows[current];
+ $('pick').value=current;$('seek').value=current;$('prev').disabled=!current;$('next').disabled=current===rows.length-1;
+ txt('where','帧 '+r.frame+' · '+names[r.marker]);txt('total',(current+1)+' / '+rows.length);
+ txt('caption',r.camera+'　'+r.time.toFixed(3)+' s　'+(r.holdout?'标定留出段':'标定段')+'　'+r.kind);
+ const tbody=$('errors');tbody.replaceChildren();
+ for(const [k,name] of [[0,'重投影'],[2,'留机预测'],[4,'原图光度'],[8,'与 v4 比较'],[10,'与 v5 比较']]){
+  const tr=tbody.insertRow();tr.insertCell().textContent=name;
+  for(const n of [k,k+1]){const td=tr.insertCell();td.textContent=fmt(r.pairs[n]);if(r.pairs[n]>1)td.className='amber'}
+ }
+ $('coords').replaceChildren();
+ for(const [id,label,color,cls] of layers){
+  const div=document.createElement('div'),span=document.createElement('span');
+  span.textContent=label;span.className=cls;div.append(span);
+  $(id).disabled=!r[id]||(id==='edge'&&r.edgeCheck!=='通过');
+  div.append(document.createTextNode($(id).disabled?'—':r[id].map(fmt).join(', ')));$('coords').append(div);
+ }
+ txt('legendNote','原图左上为 (0, 0)，向右、向下为正。三机轮廓'+r.edgeCheck+'。');
+ const img=photo=new Image();img.onload=()=>{if(img===photo)paint()};img.src='data:image/png;base64,'+r.image;
+}
+function select(k){
+ active=k;rows=pack.images.filter(r=>k==='全部局部图'||r.tags.includes(k));
+ if($('order').selectedIndex){const p=$('order').selectedIndex===1?5:3;rows.sort((a,b)=>(b.pairs[p]??-1)-(a.pairs[p]??-1))}
+ for(const b of $('filter').children)b.classList.toggle('sel',b.dataset.kind===k);
+ $('seek').max=rows.length-1;$('pick').replaceChildren(...rows.map((r,i)=>new Option(r.frame+' · '+r.camera+' · '+names[r.marker],i)));show(0)
+}
+for(const k of tabs){
+ const n=k==='全部局部图'?pack.images.length:pack.stats.分组[k];if(!n)continue;
+ const b=document.createElement('button');b.dataset.kind=k;b.textContent=k;
+ const span=document.createElement('span');span.textContent=n;b.append(span);b.onclick=()=>select(k);$('filter').append(b);
+}
+for(const key of [...layers.map(q=>q[0]),'grid'])$(key).onchange=()=>{if(raw)$('toggle').click();else paint()};
+$('toggle').onclick=()=>{raw=!raw;txt('toggle',raw?'显示标记':'只看原图');paint()};
+$('prev').onclick=()=>show(current-1);$('next').onclick=()=>show(current+1);
+$('seek').oninput=e=>show(+e.target.value);$('pick').onchange=e=>show(+e.target.value);$('order').onchange=()=>select(active);
+document.addEventListener('keydown',e=>{
+ if(/^(INPUT|SELECT|BUTTON)$/.test(e.target.tagName))return;
+ if(['ArrowLeft','ArrowRight',' '].includes(e.key)){e.preventDefault();if(e.key===' ')$('toggle').click();else show(current+(e.key==='ArrowLeft'?-1:1))}
+});
+txt('scope','全部 '+pack.n.toLocaleString('zh-CN')+' 项观测　·　'+pack.images.length+' 张局部图');
+select($('filter').firstChild.dataset.kind);
+</script></body></html>
