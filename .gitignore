@@ -319,3 +319,6 @@
 !/flightlab/
 !/flightlab/src/
 !/flightlab/src/colmap_probe.py
+!/flightlab/src/tracks.py
+!/flightlab/src/moving_rig.py
+!/flightlab/src/geometry.py
