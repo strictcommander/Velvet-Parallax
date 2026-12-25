@@ -344,3 +344,6 @@
 !/flightlab/src/temporal.py
 !/flightlab/src/stream.py
 !/flightlab/src/fast_assign.py
+!/flightlab/src/rig_refine.py
+!/flightlab/src/rig_evidence.py
+!/flightlab/src/rig_export.py
