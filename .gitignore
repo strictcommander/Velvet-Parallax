@@ -364,3 +364,7 @@
 !/flightlab/src/area.cpp
 !/flightlab/src/compile_area.sh
 !/flightlab/src/quarter.py
+!/flightlab/src/back_pose.py
+!/flightlab/src/back_geometry.py
+!/flightlab/src/back_edges.py
+!/flightlab/src/fuselage.py
