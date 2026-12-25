@@ -61,7 +61,7 @@ def triple(Ps,X,T,P,epi,span):
     ix,jx=np.nonzero(np.max(np.abs(widths[:,None]-spans),axis=-1)<=span)
     for i,j in zip(ix,jx):
         yield rigid3d(X[perms[j]],tri[i])
-def assign(Ps,X,T,P,gate,solver=optimize):
+def assign(Ps,X,T,P,gate,solver=optimize,*,single_seeds=None):
     C=centers(T)
     proposals={}
     tested=set()
@@ -75,7 +75,7 @@ def assign(Ps,X,T,P,gate,solver=optimize):
             pose,e,sens=fit
             if e.max()>gate or map_one(pose,Ps,X,T,P,C,gate)!=key:continue
             proposals[key]=(pose,e,sens)
-    add(single(Ps,X,T,P))
+    add(single(Ps,X,T,P) if single_seeds is None else single_seeds)
     if not proposals or max(map(len,proposals))<6:add(triple(Ps,X,T,P,2.,.015))
     if not proposals:return None
     best=max(map(len,proposals))

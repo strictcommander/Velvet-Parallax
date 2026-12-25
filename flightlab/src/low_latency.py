@@ -1,4 +1,4 @@
-"""v8.8。先合并热图平台，再按独立的原图窗口并发量测。各结果按相机和原始峰序返回。"""
+"""v8.8 与 v8.9。先合并热图平台，再按独立的原图窗口并发量测。各结果按相机和原始峰序返回。"""
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import contextmanager
 from multiprocessing import get_context
@@ -12,7 +12,9 @@ import numpy as np
 from tracks import CAMS, FRAMES, LAB, ROOT, files
 from landmark_measure import maxima, fit
 from differential import analytic_pose
-from worker import compute
+from fast_assign import single, assign
+from recording import now
+from itertools import combinations
 
 
 def prepare(sensor, barrier):
@@ -37,12 +39,39 @@ def find_peak(frame, c, peak):
     return frame, c, point, start, perf_counter()
 
 
-def identify(frame, fine):
-    return compute([frame, dict(kind='assign', points=fine)], *camera, analytic_pose)
+def proposals(block):
+    X, T, P, _ = camera
+    candidates = []
+    for c, points in block:
+        # 每块按相机、组合、凸包循环次序展开，保持原算法的解序。
+        candidates.extend(single([np.asarray(points, dtype=float)], X, T[c:c+1], P[c:c+1]))
+    return candidates
+
+
+def seed_jobs(pool, n, fine):
+    # 四点组合互相独立。按原组合次序拆开，最后由同一进程统一检查所有候选。
+    groups = [(c, points) for c, rows in enumerate(fine) for points in combinations(rows, 4)]
+    if len(groups) < 2:
+        return None
+    count = (len(groups) + n - 1) // n
+    chunks = [groups[i:i+count] for i in range(0,len(groups),count)]
+    return [candidate for block in pool.map(proposals, chunks) for candidate in block]
+
+
+def identify(frame, fine, seeds):
+    start = perf_counter()
+    views = [np.asarray(q, dtype=float).reshape(-1,8) for q in fine]
+    answer = None
+    if sum(map(len, views)) >= 4:
+        result = assign(views, *camera, analytic_pose, single_seeds=seeds)
+        if result is not None:
+            ids, pose, _, sensitivity = result
+            answer = [ids, pose.tolist(), sensitivity.tolist()]
+    return frame, fine, answer, start, perf_counter(), now()
 
 
 @contextmanager
-def peak_pool(X, T, P, gate, n):
+def peak_pool(X, T, P, gate, n, parallel_seeds=False):
     if n < 1:
         raise ValueError('测量进程数必须为正')
     ctx = get_context('spawn')
@@ -69,7 +98,8 @@ def peak_pool(X, T, P, gate, n):
                 last.append(end)
                 if point is not None:
                     fine[c].append(point)
-            f, check, answer, begin, _, end, stamp = pool.submit(identify, frame, fine).result()
+            seeds = seed_jobs(pool, n, fine) if parallel_seeds else None
+            f, check, answer, begin, end, stamp = pool.submit(identify, frame, fine, seeds).result()
             if f != frame or check != fine:
                 raise ValueError('求解时观测顺序发生变化')
             return frame, fine, answer, min(first, default=begin), max(last, default=begin), end, stamp
@@ -104,11 +134,14 @@ def io_report():
     return {k:int(values[k]) for k in ('read_bytes','rchar','syscr')}
 
 
-def replay(calibration, processes=10):
+def replay(calibration, processes=10, version='v8.8'):
+    if version not in ('v8.8', 'v8.9'):
+        raise ValueError('只支持 v8.8 和 v8.9')
+    parallel_seeds = version == 'v8.9'
     from live import replay_ordered, infer, detect, torch, estimate, legacy, validation_frames
     from live import export, verify, verify_sources, score
     from recording import Session, save
-    with Session('v8.8','原速逐帧回放',len(CAMS)*len(FRAMES)) as log:
+    with Session(version,'原速逐帧回放',len(CAMS)*len(FRAMES)) as log:
         with log.stage('load'):
             with np.load(calibration) as params:
                 P, T = params['P'], params['T']
@@ -118,12 +151,12 @@ def replay(calibration, processes=10):
             torch.cuda.synchronize()
             torch.cuda.reset_peak_memory_stats()
             save(log.out/'configuration.json', dict(version=log.version, model='v8_HeatmapCNN',
-                 processes=processes, causal=True, cameras=CAMS, gate_px=14.,
+                 processes=processes, parallel_seeds=parallel_seeds, causal=True, cameras=CAMS, gate_px=14.,
                  calibration=str(Path(calibration).resolve().relative_to(ROOT)),
                  measurement='landmark_measure.fit', solver='analytic_pose', timestamp_hz=10**9))
             np.savez(log.out/'frozen.npz',body=X,T=T,P=P)
         start = io_report()
-        with peak_pool(X,T,P,14.,processes) as send, log.stage('recognition'):
+        with peak_pool(X,T,P,14.,processes,parallel_seeds) as send, log.stage('recognition'):
             y,A,S = replay_ordered(log,model,X,T,P,send,True)
         finish = io_report()
         save(log.out/'disk_io.json', {k:finish[k]-start[k] for k in finish})
@@ -139,4 +172,4 @@ def replay(calibration, processes=10):
 
 
 if __name__ == '__main__':
-    replay(sys.argv[1], int(sys.argv[2]))
+    replay(sys.argv[1], int(sys.argv[2]), *sys.argv[3:])
