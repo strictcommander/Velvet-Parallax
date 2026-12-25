@@ -347,3 +347,4 @@
 !/flightlab/src/rig_refine.py
 !/flightlab/src/rig_evidence.py
 !/flightlab/src/rig_export.py
+!/flightlab/src/landmark_measure.py
