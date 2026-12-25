@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id);
-const ink='#edf4ef',muted='#a8bbc4',edge='#29404c',cyan='#86e5cd',orange='#f9be7b';
+const ink='#edf4ef',muted='#a8bbc4',edge='#29404c',cyan='#86e5cd',orange='#f9be7b',violet='#c4a6ff';
 const rgb=[cyan,orange,'#94baff'],mcols=[cyan,orange,'#9abefe','#f79fc0'];
 const labels=['左主翼','右主翼','左尾翼','右尾翼'],marks=['棋盘角点','圆环中心','灰度散斑'];
 const fmt=(v,n=3)=>Number.isFinite(v)?v.toFixed(n):'—', num=n=>n.toLocaleString('zh-CN'), pct=v=>(100*v).toFixed(2)+'%';
@@ -92,7 +92,7 @@ function drawScene(){
   const pos=data.center,now=pos[index],views=data.views;
   if($('traces').checked){
    for(let i=0;i<pos.length;i++)if(pos[i]){
-    const color=views[i]===1?orange:cyan;
+    const color=data.outline[i]?violet:views[i]===1?orange:cyan;
     if(i&&pos[i-1])L([pos[i-1],pos[i]],color+(i<=index?'ee':'73'),i<=index?2.2:1.55);
     else point(c,P(pos[i]),2,color);
     if(i%26===0||views[i]===1)point(c,P(pos[i]),views[i]===1?1.9:1.35,color)
@@ -169,7 +169,7 @@ function graph(j){
 function ribbon(){
  const [c,w,h]=canvas($('ribbon')),t=data.t;
  for(let i=0;i<t.length;i++){
-   const color=air?(data.center[i]?data.views[i]===1?orange:'#60bcaa':'#344a56'):'#60bcaa';
+   const color=air?(data.center[i]?data.outline[i]?violet:data.views[i]===1?orange:'#60bcaa':'#344a56'):'#60bcaa';
    const x=w*i/t.length;
    c.fillStyle=color;c.fillRect(x,0,Math.ceil(w/t.length+.1),h)
  }

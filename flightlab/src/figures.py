@@ -46,7 +46,7 @@ def clean(ax,t,axis,axisbottom):
     if axisbottom:ax.set_xlabel('相对采集时间 / s')
     else:ax.tick_params(labelbottom=False)
     ax.margins(y=.13)
-def split_curve(ax,t,y,c,mono,wrap):
+def split_curve(ax,t,y,c,mono,wrap,outline):
     valid=np.isfinite(y)
     for ids in chunks(valid):
         cuts=np.flatnonzero(abs(np.diff(y[ids]))>180)+1 if wrap else []
@@ -54,6 +54,8 @@ def split_curve(ax,t,y,c,mono,wrap):
             if len(part)>1:ax.plot(t[part],y[part],color=c,lw=1.55)
             elif len(part):ax.scatter(t[part],y[part],s=6,color=c)
     ax.scatter(t[mono],y[mono],s=8,marker='o',color='#D37810',edgecolors='none',zorder=4)
+    for ids in chunks(outline):
+        ax.axvspan(t[ids[0]]-.02,t[ids[-1]]+.02,color='#F0EAF9',zorder=0)
     for ids in chunks(~valid):
         if len(ids)>2:ax.axvspan(t[ids[0]],t[ids[-1]],color='#EDF2F3',zorder=0)
 def aircraft(v):
@@ -62,10 +64,11 @@ def aircraft(v):
     t=w['t'];z=a['poses'][:,:,3]
     stat=getj(s/'export_complete.json')
     views=np.isfinite(a['obs'][...,0]).any(-1).sum(-1)
-    ok=np.isfinite(z[:,0]);mono=ok&(views==1)
+    outline=w['outline'] if 'outline' in w.files else np.zeros(len(t),bool)
+    ok=np.isfinite(z[:,0]);mono=ok&~outline&(views==1)
     fig=page('飞机在地面坐标系中的轨迹与姿态',
          f'四机同步采集   ·   第 135–870 帧   ·   {t[-1]:.3f} s   ·   {stat["identified"]:,} 个图像观测',
-         v,f'{int(ok.sum())} 帧有姿态，其中 {int(mono.sum())} 帧为单机已知构型定位')
+         v,f'{int(ok.sum())} 帧有姿态   ·   单机 {int(mono.sum())}   ·   轮廓 {int(outline.sum())}')
     fig.text(.055,.834,'主翼中点的空间轨迹',fontsize=14)
     ax=fig.add_axes([.024,.308,.422,.517],projection='3d')
     ax.set_proj_type('ortho')
@@ -74,6 +77,9 @@ def aircraft(v):
     for ids in chunks(ok):
         if len(ids)>1:ax.plot(*z[ids].T,color=COLORS[0],lw=1.7)
         elif len(ids):ax.scatter(*z[ids].T,s=5,c=COLORS[0])
+    for ids in chunks(outline):
+        if len(ids)>1:ax.plot(*z[ids].T,color='#8955BF',lw=1.85)
+        elif len(ids):ax.scatter(*z[ids].T,s=5,c='#8955BF')
     ax.scatter(*z[mono].T,s=11,c='#D37810',depthshade=False,edgecolors='none')
     for k,name in [(0,'起点'),(-1,'终点')]:
         p=z[np.flatnonzero(ok)[k]];ax.scatter(*p,s=23,c=INK);ax.text(*(p+[0,0,.09]),name,color=INK,ha='center',fontsize=10)
@@ -84,20 +90,20 @@ def aircraft(v):
     ax.tick_params(pad=0,labelsize=8.5)
     ax=fig.add_axes([.063,.217,.35,.042])
     for ids in chunks(~ok):ax.axvspan(t[ids[0]],t[ids[-1]],color='#E2E8E9')
-    for m,c in [(ok&~mono,COLORS[0]),(mono,'#D37810')]:
+    for m,c in [(ok&~mono&~outline,COLORS[0]),(mono,'#D37810'),(outline,'#8955BF')]:
         ax.vlines(t[m],0,1,color=c,lw=1.8)
     ax.set(xlim=(0,t[-1]),ylim=(0,1),yticks=[],xlabel='相对采集时间 / s')
     ax.spines[:].set_visible(False);ax.tick_params(length=0)
-    ax.legend(handles=[Line2D([0],[0],color=c,lw=5,label=l) for l,c in [('多机拟合',COLORS[0]),('单机定位','#D37810'),('姿态缺测','#DCE5E7')]],ncol=3,
+    ax.legend(handles=[Line2D([0],[0],color=c,lw=5,label=l) for l,c in [('多机',COLORS[0]),('单机','#D37810'),('轮廓','#8955BF'),('缺测','#DCE5E7')]],ncol=4,columnspacing=1.35,handlelength=1.6,
               loc='lower center',bbox_to_anchor=(.5,1.17),frameon=False,fontsize=10)
     for x0,title in [(.483,'位置分量'),(.745,'姿态角')]:fig.text(x0,.834,title,fontsize=14)
     for group,(arr,names) in enumerate([(z,['X / m','Y / m','Z / m']),(w['euler'],['横滚角 / °','俯仰角 / °','偏航角 / °'])]):
         for k in range(3):
             a0=fig.add_axes([.485+group*.262,.630-.225*k,.202,.161])
-            split_curve(a0,t,arr[:,k],COLORS[k],mono,group==1)
+            split_curve(a0,t,arr[:,k],COLORS[k],mono,group==1,outline)
             clean(a0,t,names[k],k==2)
     fig.text(.055,.084,'坐标原点为地面胶带内框中心，Z 轴向上。长度以首对相机的历史间距为尺度参照，依赖本次安装间距未改变。',color=SOFT,fontsize=10)
-    fig.text(.055,.052,'机体坐标轴朝前、右、下。姿态采用 ZYX 顺序，正横滚为右翼下沉，正俯仰为机头抬起。缺测段与跨越 ±180° 的相邻角度不连线。',color=SOFT,fontsize=10)
+    fig.text(.055,.052,'紫色阴影表示机体轮廓测量。姿态采用 ZYX 顺序，正横滚为右翼下沉，正俯仰为机头抬起。缺测与跨越 ±180° 的角度不连线。',color=SOFT,fontsize=10)
     return fig
 def board():
     path=complete('v7.5')

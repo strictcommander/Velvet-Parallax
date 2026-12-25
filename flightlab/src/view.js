@@ -74,7 +74,7 @@ function rowDetails(){
    displayTable('measurements',['标记点','相机数','直接 X / m','直接 Y / m','直接 Z / m','刚体 X / m','刚体 Y / m','刚体 Z / m','最大重投影 / px'],labels.map((v,k)=>[dot(mcols[k])+v,list.filter(x=>x[k]).length,...[0,1,2].map(j=>fmt(at(data.tri[index][k],j),4)),...[0,1,2].map(j=>fmt(at(data.fit[index][k],j),4)),fmt(at(data.err[index],k),3)]));
    for(let k=0;k<4;k++)$text('count'+k,list[k].filter(Boolean).length+' / 4 点');
    $text('precision','尺度以首对相机基线不变为前提');
-   $text('caption','彩环标出各相机实际识别的点。点击实拍可以放大并查看原始设备时间戳。轨迹空白处没有可确认的姿态。')
+   $text('caption',data.outline[index]?'紫色时段的姿态取自可见的机体边缘。刚体坐标由姿态换算，白点的直接测量单独列出。':'彩环标出各相机实际识别的点。点击实拍放大并查看设备时间戳。轨迹断开处未给出姿态。')
  }else{
    displayTable('measurements',['图案','原图 x / px','原图 y / px','右移 / px','上移 / px','平面 X / 格','平面 Y / 格','独立 Z','参考偏差 / px'],marks.map((v,k)=>[dot(rgb[k])+v,...data.xy[index][k].map(x=>fmt(x,3)),fmt(vars[0][index][k]),fmt(vars[1][index][k]),...data.plane[index][k].slice(0,2).map(x=>fmt(x,4)),'未测得',fmt(data.err[index][k],4)]));
    $text('count0','原图局部');for(let k=1;k<4;k++)$text('count'+k,fmt(data.err[index][k-1],3)+' px');
@@ -104,7 +104,7 @@ function frame(i,force=false){
  if(air){
   const n=data.views[i],k=data.xy[i].flat().filter(Boolean).length,ok=!!data.center[i];
   $('status').className=ok?'tag':'tag miss';
-  $('status').innerHTML=ok?'<em>'+(n>1?n+' 机联合拟合':'单机已知构型')+'</em> '+k+' 个图像点':(k?'有 '+k+' 个图像点 · 姿态未定':'无可靠姿态');
+  $('status').innerHTML=data.outline[i]&&ok?'<em style="color:'+violet+'">'+data.edgeViews[i]+' 机轮廓</em> '+k+' 个白点':ok?'<em>'+(n>1?n+' 机联合拟合':'单机已知构型')+'</em> '+k+' 个图像点':(k?'有 '+k+' 个图像点 · 姿态未定':'无可靠姿态');
   $text('scale','网格 0.5 m');
  }else{
   $('status').className='tag';$('status').innerHTML='<em>单机实测</em> 3 / 3 点';
@@ -119,15 +119,26 @@ function setView(v){
  $('view').querySelectorAll('button').forEach(b=>btn(b,b.dataset.view===v));
  frame(index,true)
 }
+function selection(){
+ const d=D.air;
+ if($('outline').checked||!d.outline.some(Boolean))return d;
+ const v={...d,poses:d.poses-d.outline.filter(Boolean).length};
+ for(const key of ['center','R','euler'])v[key]=d[key].map((a,i)=>d.outline[i]?null:a);
+ v.fit=d.fit.map((a,i)=>d.outline[i]?[null,null,null,null]:a);
+ v.outline=d.outline.map(()=>false);
+ return v
+}
+$('outline').addEventListener('change',()=>{if(air)selectData(true)});
 function selectData(useAir){
- stop();air=useAir;data=air?D.air:D.board;index=lastIndex[air?0:1];
+ stop();air=useAir;data=air?selection():D.board;index=lastIndex[air?0:1];
  btn($('airTab'),air);btn($('boardTab'),!air);
  $text('title',air?'飞机轨迹与姿态':'三种标记点运动');
  $text('sub',air?num(data.t.length*4)+' 张原图　·　'+num(data.count)+' 个实测点　·　'+data.poses+' / '+data.t.length+' 帧姿态':num(data.t.length)+' 张原图　·　'+num(data.t.length*3)+' 个实测点　·　单相机');
  $text('sceneLabel',air?'地面世界坐标系':'靶面坐标');
  $('view').innerHTML=(air?[['space','三维'],['top','俯视'],['side','侧视']]:[['plane','平面'],['capture','实拍']]).map(([k,l])=>'<button data-view="'+k+'">'+l+'</button>').join('');
+ $('outlineToggle').hidden=!air||!D.air.outline.some(Boolean);
  $('camToggle').hidden=!air;$('cams').checked=false;
- $('trackKey').innerHTML=air?'<span><i class="segment" style="--color:'+cyan+'"></i>多机</span><span>'+dot(orange)+'单机</span><span>轮廓示意</span>':'<span>单位为首帧棋盘格边长</span>';
+ $('trackKey').innerHTML=air?'<span><i class="segment" style="--color:'+cyan+'"></i>多机</span><span>'+dot(orange)+'单机</span>'+(data.outline?.some(Boolean)?'<span>'+dot(violet)+'轮廓</span>' :''):'<span>单位为首帧棋盘格边长</span>';
  $('pointKey').innerHTML=(air?labels:marks).map((v,k)=>'<span>'+dot(mcols[k])+v+'</span>').join('');
  $text('evTitle',air?'同步实拍':'标记点实拍');$text('detailTitle',air?'当前帧空间测量':'当前帧位置与位移');
  const headings=air?['主翼中点位置','飞机姿态角']:['水平位移 · 向右为正','竖直位移 · 向上为正'];
@@ -141,7 +152,7 @@ function selectData(useAir){
  }
  $('seek').max=data.t.length-1;$('frame').min=data.start;$('frame').max=data.start+data.t.length-1;
  $text('first','0.000 s');$text('last',fmt(data.t.at(-1))+' s');
- $text('foot',data.version+'　·　处理 '+fmt(data.seconds,2)+' s　·　'+fmt(data.fps,1)+' 张/秒　·　采集与处理时间分列');
+ $text('foot',(air?data.version+'　·　'+(data.tracker===data.version?'':data.tracker+' ')+'白点识别 ':data.version+'　·　处理 ')+fmt(data.seconds,2)+' s　·　'+fmt(data.fps,1)+' 张/秒　·　采集与处理时间分列');
  sketch();checks();ribbon();setView(air?'space':'plane')
 }
 
@@ -171,7 +182,7 @@ function explain(){
  const notes=air?[
  ['原点与方向','地面胶带内框中心是原点。X 沿内框从第一个角到第二个角，Z 竖直向上，Y 由右手规则确定。位置指两主翼白点的中点。取首对相机历史间距 '+fmt(data.baseline,5)+' m 作为比例尺，米制读数依赖该间距未变。'],
  ['姿态','机体轴分别朝机头、右翼和机腹。相对世界系的 X、−Y、−Z 使用 ZYX 顺序。正横滚为右翼下沉，正俯仰为机头抬起，正偏航转向世界的 −Y。曲线在缺测和角度跨过 ±180° 时断开。'],
- ['蓝绿色和橙色','蓝绿色表示多机拟合，橙色表示单机已知构型定位，灰段缺姿态。四个标记有两台及以上相机实际观测时才有直接三角测量。空心圈是实测三维点，机身轮廓只示意姿态。'],
+ ['轨迹颜色','蓝绿色是多机白点拟合，橙色是单机已知构型定位，紫色是机体边线测量，灰色为缺测。空心圈是至少两台相机拍到的白点。示意机身按姿态转动。开关只控制显示，导出始终保留全部来源。'],
  ['交互','拖动旋转，滚轮缩放。单击图例可以隐藏分量。进度条按帧排列，曲线横轴和播放采用真实相对时间。初步识别后跨帧核验身份，记录的是离线处理速度。']
  ]:[
  ['位移和坐标','原图从左上角开始计数，下方为正。位移图向右、向上分别为正，均相对各自第一帧。首帧棋盘角点为平面原点，X 朝右，Y 朝上，单位为首帧棋盘的一格。'],
@@ -190,7 +201,7 @@ async function download(file){
 }
 function saveMenu(){
  const files=air?F.a:F.b;
- modal('导出数据',files.map((file,i)=>'<button data-id="'+i+'"><span>'+file.name+'</span><span>'+Math.ceil(file.length/1024)+' KB　↓</span></button>').join('')+'<p class="note" id="dlstate">导出原始计算精度，缺测留空。时间戳请以文本或 64 位整数读入。</p>');
+ modal('导出数据',files.map((file,i)=>'<button data-id="'+i+'"><span>'+file.name+'</span><span>'+Math.ceil(file.length/1024)+' KB　↓</span></button>').join('')+'<p class="note" id="dlstate">保存全部来源和原始精度，空白表示缺测。时间戳请以文本或 64 位整数读入。</p>');
  $('modBody').querySelectorAll('button').forEach(b=>b.onclick=async()=>{
   const file=files[Number(b.dataset.id)];
   try{await download(file);$text('dlstate','已请求下载 '+file.name)}

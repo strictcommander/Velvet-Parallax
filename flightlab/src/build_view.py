@@ -6,7 +6,8 @@ from pathlib import Path
 SRC=Path(__file__).resolve().parent
 def getj(f):return json.loads(f.read_text())
 def complete(v):
-    results=sorted((LAB/v/'results').glob('*/pipeline_complete.json'))
+    # 以时间戳排序，版本号字符串的顺序不代表发布时间。
+    results=sorted((LAB/v/'results').glob('*/pipeline_complete.json'),key=lambda p:p.parent.name[-22:])
     if not results:raise FileNotFoundError(v)
     folder=results[-1].parent
     if not getj(results[-1])['completed']:raise ValueError(v)
@@ -56,7 +57,19 @@ def data(air,board,inspection,warning):
     margins=np.minimum(obs,[4095,2999]-obs)
     margin=np.min(np.where(np.isfinite(margins),margins,0),axis=(1,2,3))
     pick=int(np.argmax(np.where(group,count+margin/5000,-1)))
-    output=dict(names=CAMS,air=dict(version=v,start=FIRST,count=int(count.sum()),poses=int(group.sum()),pick=pick,
+    outline=wd['outline'] if 'outline' in wd.files else np.zeros(len(group),bool)
+    geometry=config.get('geometry')
+    if geometry:
+        b=np.load(ROOT/geometry)
+        np.testing.assert_array_equal(b['valid'].astype(bool),outline)
+        nc=np.asarray(b['camera_line_count'])
+        if nc.shape!=(len(FRAMES),4):raise ValueError('轮廓统计长度异常')
+        support=np.where(outline,np.count_nonzero(nc,axis=1),0)
+    else:
+        if outline.any():raise ValueError('缺少轮廓数据')
+        support=np.zeros(len(FRAMES),int)
+    output=dict(names=CAMS,air=dict(version=v,start=FIRST,outline=outline.tolist(),edgeViews=support.tolist(),
+       tracker=config.get('recognition_version',v),count=int(count.sum()),poses=int(group.sum()),pick=pick,
        center=convert(A[:,:,3]),R=convert(A[:,:,:3]),body=convert(y['body']),fit=convert(wd['fitted']),tri=convert(tri),
        err=convert(peak,5),euler=convert(wd['euler'],5),xy=convert(obs,4),views=ncam.tolist(),cams=convert(C),ground=convert(foot),
        t=convert(wd['t'],9),stamp=wd['stamp'].astype(str).tolist(),q=getj(air/'quality.json'),baseline=float(np.linalg.norm(C[0]-C[1])),
@@ -66,6 +79,8 @@ def data(air,board,inspection,warning):
        seconds=bs['total_seconds'],fps=bs['aggregate_fps']))
     paths={'a':[air/'artifacts'/name for name in ['飞机位置与姿态.csv','飞机四点三维坐标.csv','四点坐标明细.csv','相机内外参.json','采集时间.csv','分阶段计时.csv','模型运行时间.csv']],
            'b':[board/'artifacts'/name for name in ['三种标记点坐标明细.csv','逐帧参考偏差.csv','坐标系.json','原图测量时间.csv']]}
+    if geometry:
+        paths['a'].extend([air/'artifacts'/name for name in ['机体到世界变换.csv','轮廓姿态证据.csv']])
     paths['b'].append((board.parents[2]/'v7.4_CoTracker3/results'/getj(board/'configuration.json')['initializer']/'artifacts/采集与处理时间.csv'))
     return output,paths
 def serialize(obj):
