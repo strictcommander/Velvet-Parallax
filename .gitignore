@@ -322,3 +322,5 @@
 !/flightlab/src/tracks.py
 !/flightlab/src/moving_rig.py
 !/flightlab/src/geometry.py
+!/flightlab/src/adjust.py
+!/flightlab/src/open_tracks.py
