@@ -338,3 +338,6 @@
 !/flightlab/src/replay.py
 !/flightlab/src/deliver.py
 !/flightlab/src/coverage_report.py
+!/flightlab/src/board_online.py
+!/flightlab/src/board_measure.py
+!/flightlab/src/board_colmap.py
