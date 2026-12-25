@@ -359,3 +359,5 @@
 !/flightlab/src/worker.py
 !/flightlab/src/figures.py
 !/flightlab/src/landmark_net.py
+!/flightlab/src/natural.py
+!/flightlab/src/texture_pose.py
