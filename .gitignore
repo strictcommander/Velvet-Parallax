@@ -370,3 +370,4 @@
 !/flightlab/src/fuselage.py
 !/flightlab/src/causal.py
 !/flightlab/src/live.py
+!/flightlab/src/merge_pose.py

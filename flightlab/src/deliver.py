@@ -4,7 +4,7 @@ from body import *
 from eval_marks import validation
 def validrow(a):
     return [float(z) if np.isfinite(z) else '' for z in a]
-def export(log,y,poses,sensitivity,X,T,P):
+def export(log,y,poses,sensitivity,X,T,P,outline=None):
     stamp,rel=ticks()
     times=timing()
     direct,err=triangulate(y.transpose(0,2,1,3),T,P)
@@ -16,14 +16,19 @@ def export(log,y,poses,sensitivity,X,T,P):
     visible=np.isfinite(y[:,:,:,0])
     nviews=visible.any(-1).sum(-1)
     ntri=visible.sum(1)
+    border=np.zeros(len(FRAMES),bool) if outline is None else np.asarray(outline,bool)
+    if border.shape!=ok_pose.shape or (border&~ok_pose).any():raise ValueError("轮廓姿态标记不一致")
     for i,frame in enumerate(FRAMES):
         how='缺失'
         if ok_pose[i]:
             fitted[i]=rigid(X,poses[i])
             eulers[i]=angles(poses[i])
             pred,depth=project(fitted[i],T,P)
-            re[i]=np.linalg.norm(pred.transpose(1,0,2)-y[i],axis=-1)
-            how='多机刚体拟合' if nviews[i]>1 else '单机已知构型PnP'
+            if border[i]:
+                how='机体轮廓测量'
+            else:
+                re[i]=np.linalg.norm(pred.transpose(1,0,2)-y[i],axis=-1)
+                how='多机刚体拟合' if nviews[i]>1 else '单机已知构型PnP'
         for c,cam in enumerate(CAMS):
             hist.append([cam,frame,stamp[i,c],rel[i,c],files(cam,frame).name])
             for m,name in enumerate(MARKS):
@@ -40,21 +45,21 @@ def export(log,y,poses,sensitivity,X,T,P):
             xyz.append([frame,times[i],name,m+1,ntri[i,m],*validrow(direct[i,m]),maxerr,*validrow(fitted[i,m]),how])
         ev=re[i][visible[i]]
         records.append([frame,times[i],*stamp[i],how,int(nviews[i]),int(visible[i].sum()),int(np.isfinite(direct[i,:,0]).sum()),
-                       *validrow(poses[i,:,3]),*validrow(eulers[i]),float(np.sqrt(np.mean(ev**2))) if len(ev) and ok_pose[i] else '',
+                       *validrow(poses[i,:,3]),*validrow(eulers[i]),float(np.sqrt(np.mean(ev**2))) if len(ev) and ok_pose[i] and not border[i] else '',
                        *validrow(sensitivity[i,3:]*1000)])
     table(log.out/(log.prefix+'_坐标明细.csv'),'camera,frame,timestamp,identity,point_number,identified,x_top,y_top,coordinate_source,model_quality'.split(','),rows)
     table(log.out/(log.prefix+'_识别结果.csv'),'camera,frame,timestamp,identity,identified,state,reason,model_quality'.split(','),status)
     table(log.art/'四点坐标明细.csv','图片名,相机,标记编号,物理身份,身份名称,识别状态,状态,x_像素,y_像素,原图x_top,原图y_top,中心可确认,原因,相对时间_秒,原始时间戳'.split(','),xy)
     table(log.art/'采集时间.csv','相机,帧号,原始时间戳,相对时间_秒,图片名'.split(','),hist)
     table(log.art/'飞机四点三维坐标.csv','帧号,相对时间_秒,身份,标记编号,观测相机数,三角测量X_m,三角测量Y_m,三角测量Z_m,最大重投影误差_px,刚体X_m,刚体Y_m,刚体Z_m,位姿来源'.split(','),xyz)
-    table(log.art/'飞机位置与姿态.csv',['帧号','相对时间_秒',*[c+'_原始时间戳' for c in CAMS],'来源','相机数','识别点数','直接重建点数','X_m','Y_m','Z_m','横滚角_deg','俯仰角_deg','偏航角_deg','刚体重投影RMSE_px','X灵敏度_mm每px','Y灵敏度_mm每px','Z灵敏度_mm每px'],records)
+    table(log.art/'飞机位置与姿态.csv',['帧号','相对时间_秒',*[c+'_原始时间戳' for c in CAMS],'来源','白点相机数','识别点数','直接重建点数','X_m','Y_m','Z_m','横滚角_deg','俯仰角_deg','偏航角_deg','刚体重投影RMSE_px','X灵敏度_mm每px','Y灵敏度_mm每px','Z灵敏度_mm每px'],records)
     model={4:'SIMPLE_RADIAL',5:'RADIAL'}[P.shape[1]]
     table(log.art/'相机参数.csv','相机,模型,f_px,cx_px,cy_px,k1,k2,中心X_m,中心Y_m,中心Z_m'.split(','),[[c,model,*P[i,:4],camera(P[i])[1][1],*centers(T)[i]] for i,c in enumerate(CAMS)])
     save(log.art/'相机内外参.json',{c:dict(model=model,R=T[i,:,:3].tolist(),t_m=T[i,:,3].tolist(),center_m=centers(T)[i].tolist(),K=camera(P[i])[0].tolist(),distortion=camera(P[i])[1].tolist()) for i,c in enumerate(CAMS)})
-    np.savez(log.art/'world.npz',xyz=direct,fitted=fitted,euler=eulers,stamp=stamp,t=times,reprojection=err,pose_error=re)
+    np.savez(log.art/'world.npz',xyz=direct,fitted=fitted,euler=eulers,stamp=stamp,t=times,reprojection=err,pose_error=re,outline=border)
     save(log.out/'export_complete.json',dict(frames=len(records),observations=len(rows),identified=int(visible.sum()),
-         pose=int(ok_pose.sum()),multiview_pose=int((ok_pose&(nviews>=2)).sum()),single_camera_pose=int((ok_pose&(nviews==1)).sum()),
-         direct_points=int(np.isfinite(direct[...,0]).sum()),tri_error_px=stats(err),fit_error_px=stats(re)))
+         pose=int(ok_pose.sum()),multiview_pose=int((ok_pose&~border&(nviews>=2)).sum()),single_camera_pose=int((ok_pose&~border&(nviews==1)).sum()),
+         outline_pose=int(border.sum()),direct_points=int(np.isfinite(direct[...,0]).sum()),tri_error_px=stats(err),fit_error_px=stats(re)))
 def verify(log,y,pose):
     ts,rel=ticks()
     ok=np.isfinite(pose[:,0,0])
