@@ -341,3 +341,6 @@
 !/flightlab/src/board_online.py
 !/flightlab/src/board_measure.py
 !/flightlab/src/board_colmap.py
+!/flightlab/src/temporal.py
+!/flightlab/src/stream.py
+!/flightlab/src/fast_assign.py
