@@ -50,16 +50,30 @@ def triangulate(x,T,P):
         A=z[:,:,:,None]*T[:,None,2,:]-T[:,:2,:]
         A[~ok]=0
         V=np.linalg.svd(A[use].reshape(-1,8,4),full_matrices=False)[2][:,-1]
-        X[use]=V[:,:3]/V[:,3:]
+        finite=abs(V[:,3])>np.finfo(float).eps
+        use[use]=finite
+        X[use]=V[finite,:3]/V[finite,3:]
+        # 只对相机前方且可三角化的点进行非线性优化。
+        y0,d0=project(X,T,P)
+        use&=~(ok&(d0<=0)).any(-1)
+        X[~use]=np.nan
         # 高斯牛顿解最小像素重投影误差。
         for _ in range(8):
+            if not use.any():break
             y,d=project(X[use],T,P)
             J=np.stack([(project(X[use]+delta,T,P)[0]-y)*1e6 for delta in np.eye(3)*1e-6],-1)
             J[~ok[use]]=0
             r=np.where(ok[use,:,None],x[use]-y,0)
-            dx=np.linalg.solve(np.einsum('ncij,ncik->njk',J,J),np.einsum('ncij,nci->nj',J,r)[...,None])[...,0]
+            H=np.einsum('ncij,ncik->njk',J,J)
+            good=np.linalg.matrix_rank(H)==3
+            use[use]=good
+            X[~use]=np.nan
+            if not use.any():break
+            dx=np.linalg.solve(H[good],np.einsum('ncij,nci->nj',J,r)[good,:,None])[...,0]
             X[use]+=dx
             if np.max(abs(dx))<1e-9:break
+        else:
+            X[np.flatnonzero(use)[np.max(abs(dx),axis=1)>1e-8]]=np.nan
     y,d=project(X,T,P)
     bad=(ok&(d<=0)).any(-1)
     X[bad]=np.nan

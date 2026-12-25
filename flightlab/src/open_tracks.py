@@ -39,8 +39,8 @@ def load(name):
         from tapnet.tapnextpp.votsp2026.model import TAPNextPP
         model=TAPNextPP.from_checkpoint(str(ROOT/'Model/TAPNext++/tapnextpp_512.ckpt'),device='cuda',input_resolution=512)
     return model.eval().cuda()
-def predict(name,model,rgb,xy):
-    v=torch.as_tensor(rgb,device='cuda',dtype=torch.float32)[None]
+def predict(name,model,rgb,xy,v=None):
+    if v is None and name!='next':v=torch.as_tensor(rgb,device='cuda',dtype=torch.float32)[None]
     if name=='co':
         pts=torch.tensor(np.column_stack((np.zeros(4),xy)),device='cuda',dtype=torch.float32)[None]
         video=v.permute(0,1,4,2,3)

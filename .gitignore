@@ -327,3 +327,10 @@
 !/flightlab/src/idle.py
 !/flightlab/src/heat.py
 !/flightlab/src/measure.py
+!/flightlab/src/body.py
+!/flightlab/src/floor.py
+!/flightlab/src/associate.py
+!/flightlab/src/eval_marks.py
+!/flightlab/src/board.py
+!/flightlab/src/recording.py
+!/flightlab/src/replay_clips.py
