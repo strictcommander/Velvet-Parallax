@@ -355,3 +355,5 @@
 !/flightlab/src/view.html
 !/flightlab/src/view.css
 !/flightlab/src/portable.py
+!/flightlab/src/parallel.py
+!/flightlab/src/worker.py
