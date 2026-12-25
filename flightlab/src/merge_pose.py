@@ -70,4 +70,7 @@ def build(log,version,geometry):
         verify(log,y,poses)
         print('marker',front.sum(),'outline',active.sum(),'missing',(~(front|active)).sum())
 if __name__=='__main__':
-    with Session('v10','轮廓与白点分列重建',2944) as log:build(log,sys.argv[1],Path(sys.argv[2]))
+    if len(sys.argv) not in (3,4):raise ValueError('请指定白点版本、轮廓测量文件、可选的合并版本')
+    name=sys.argv[3] if len(sys.argv)==4 else 'v10'
+    if name not in ['v10','v10.1']:raise ValueError('未知重建版本')
+    with Session(name,'轮廓与白点分列重建',2944) as log:build(log,sys.argv[1],Path(sys.argv[2]))

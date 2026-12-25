@@ -373,3 +373,4 @@
 !/flightlab/src/merge_pose.py
 !/flightlab/src/differential.py
 !/flightlab/src/depth_check.py
+!/flightlab/src/back_full.py
