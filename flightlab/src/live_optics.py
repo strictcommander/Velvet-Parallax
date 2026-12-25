@@ -1,5 +1,6 @@
 """v8.11_逐帧对称中心。先用当前及此前的原始测量认定身份，再从当前图像求对称中心和白点位姿。"""
 from pathlib import Path
+from contextlib import nullcontext
 from time import perf_counter
 import sys
 import numpy as np
@@ -14,19 +15,20 @@ import spot_optics
 VERSION = 'v8.11_逐帧对称中心'
 
 
-def paired_center(task):
+def paired_center(task, *, reader=spot_optics.window):
     frame, c, k, edge = task
     start, t0 = now(), perf_counter()
-    image, origin = spot_optics.window(CAMS[c], frame, *edge[1:3])
+    image, origin = reader(CAMS[c], frame, *edge[1:3])
     t1 = perf_counter()
     point, quality = spot_optics.fit(image, edge[1:3]-origin, edge[3:5], edge[5])
     return (frame, c, k, point+origin, quality, start, now(), t1-t0, perf_counter()-t1)
 
 
 class OpticalHistory(Forward):
-    def __init__(self, X, T, P, gate, pool):
+    def __init__(self, X, T, P, gate, pool, *, overlap=None):
         super().__init__(X, T, P, gate)
         self.pool = pool
+        self.overlap = overlap
         self.stamps, self.relative = ticks()
         self.original = np.full((len(FRAMES), 4, 4, 2), np.nan)
         self.prior_pose = np.full((len(FRAMES), 3, 4), np.nan)
@@ -44,7 +46,9 @@ class OpticalHistory(Forward):
             edge, = points[c][np.all(points[c][:,1:3] == raw[c,k], axis=1)]
             tasks.append((frame, int(c), int(k), edge))
         measured = np.full_like(raw, np.nan)
-        for task, result in zip(tasks, self.pool.map(paired_center, tasks), strict=True):
+        results = (self.pool.map(paired_center, tasks) if self.overlap is None
+                   else self.overlap.collect(tasks, points))
+        for task, result in zip(tasks, results, strict=True):
             f, c, k, uv, quality, a, b, read, elapsed = result
             if (f,c,k) != task[:3] or not np.isfinite(uv).all():
                 raise ArithmeticError('原图测量顺序或输出异常')
@@ -76,14 +80,16 @@ class OpticalHistory(Forward):
         table(log.art/'对称中心.csv',
               '帧号,相机,身份,采集时间戳,相对秒,热峰,原始x,原始y,短轴,长轴,短轴角度,梯度轮廓RMS,对比度,对称x,对称y,像元对数,噪声,迭代数,平均代价,对称灰度差RMS,开始北京时间,完成北京时间,读取秒,估计秒'.split(','),
               self.rows)
+        label = '读图与对称中心秒' if self.overlap is None else '确定身份后等待对称中心秒'
         table(log.art/'逐帧对称中心计时.csv',
-              '帧号,开始北京时间,结束北京时间,有身份点数,有白点姿态,读图与对称中心秒,姿态重算秒'.split(','), self.phases)
+              f'帧号,开始北京时间,结束北京时间,有身份点数,有白点姿态,{label},姿态重算秒'.split(','), self.phases)
 
 
-def replay(calibration, processes=10):
+def replay(calibration, processes=10, *, overlap=None):
     from live import replay_ordered, infer, detect, torch, verify_sources, score
     from deliver import export, verify
-    with Session(VERSION, '原速逐帧回放', len(CAMS)*len(FRAMES)) as log:
+    version = VERSION if overlap is None else overlap.version
+    with Session(version, '原速逐帧回放', len(CAMS)*len(FRAMES)) as log:
         with log.stage('load'):
             with np.load(calibration) as params:
                 T, P = params['T'], params['P']
@@ -92,21 +98,26 @@ def replay(calibration, processes=10):
             detect(model, np.zeros((4,750,1024),np.uint8))
             torch.cuda.synchronize()
             torch.cuda.reset_peak_memory_stats()
-            save(log.out/'configuration.json',dict(version=VERSION, model='v8_HeatmapCNN',
+            save(log.out/'configuration.json',dict(version=version, model='v8_HeatmapCNN',
                  calibration=str(Path(calibration).resolve().relative_to(ROOT)),
                  identities=MARKS, cameras=CAMS, processes=processes, timestamp_hz=10**9,
                  causal=True, gate_px=14., identity_source='v8.9', measurement=spot_optics.VERSION,
                  solver='analytic_pose', source_data='measurements.jsonl 与 identity_source.npz 仅用于追溯身份',
-                 timing='对称重测和重新求解姿态都计入有序关联到输出及端到端时间。'))
+                 extra_processes=0 if overlap is None else overlap.workers,
+                 timing='端到端包含所有已选点的测量和重新解算姿态。分阶段中并行测量的重叠部分不重复累加。'))
             np.savez(log.out/'frozen.npz',body=X,T=T,P=P)
         start = io_report()
-        with peak_pool(X,T,P,14.,processes,True,with_pool=True) as (send,pool), log.stage('recognition'):
-            history = OpticalHistory(X,T,P,14.,pool)
+        notify = None if overlap is None else overlap.submit
+        with (nullcontext() if overlap is None else overlap), peak_pool(
+                X,T,P,14.,processes,True,with_pool=True,on_edge=notify) as (send,pool), log.stage('recognition'):
+            history = OpticalHistory(X,T,P,14.,pool,overlap=overlap)
             y,A,S = replay_ordered(log,model,X,T,P,send,True,history=history)
         finish = io_report()
         save(log.out/'disk_io.json', {k:finish[k]-start[k] for k in finish})
         with log.stage('export'):
             history.write(log)
+            if overlap is not None:
+                overlap.audit(log,len(history.rows))
             export(log,y,A,S,X,T,P,coordinate_source='heatmap_symmetric_intensity')
             log.update(export_complete=True)
         with log.stage('verification'):

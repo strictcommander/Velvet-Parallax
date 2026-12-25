@@ -71,7 +71,7 @@ def identify(frame, fine, seeds):
 
 
 @contextmanager
-def peak_pool(X, T, P, gate, n, parallel_seeds=False, *, with_pool=False):
+def peak_pool(X, T, P, gate, n, parallel_seeds=False, *, with_pool=False, on_edge=None):
     if n < 1:
         raise ValueError('测量进程数必须为正')
     ctx = get_context('spawn')
@@ -97,6 +97,8 @@ def peak_pool(X, T, P, gate, n, parallel_seeds=False, *, with_pool=False):
                 first.append(start)
                 last.append(end)
                 if point is not None:
+                    if on_edge is not None:
+                        on_edge(frame,c,len(fine[c]),point)
                     fine[c].append(point)
             seeds = seed_jobs(pool, n, fine) if parallel_seeds else None
             f, check, answer, begin, end, stamp = pool.submit(identify, frame, fine, seeds).result()
