@@ -157,8 +157,35 @@ def crop(gray,uv):
     else:arr=img
     small=cv2.resize(arr,(SIDE,SIDE),interpolation=cv2.INTER_AREA)
     return small,(x1,y1,x2,y2),[x-.5,y-.5]
+
+def region_moments(logit,patch):
+    """在一个连通白斑的假设下极大化像素分割对数似然。"""
+    # 白斑所在的亮区必须高于同一搜索窗内暗类的平均灰度。
+    # 通过 Otsu 最小类内方差划分亮暗，避免把机翼外缘与白斑之间的暗带算成同一实体。
+    _,binary=cv2.threshold(patch,0,255,cv2.THRESH_BINARY+cv2.THRESH_OTSU)
+    dark=cv2.mean(patch,cv2.bitwise_not(binary))[0]
+    active=((logit>0)&(patch>dark)).astype(np.uint8)
+    count,labels,stats,centers=cv2.connectedComponentsWithStats(active,connectivity=8)
+    invalid=[0.,0.,0.,0.,0.,0.]
+    if count<2:return invalid
+    # 其余全部像素解释为背景，则保留某个前景域能增加的对数似然等于其 logit 之和。
+    scores=np.bincount(labels.ravel(),weights=logit.ravel(),minlength=count)
+    domain=(stats[:,cv2.CC_STAT_AREA]>=6)&(np.sum(((centers-(SIDE-1)*.5)*SCALE)**2,axis=1)<=22**2)
+    domain[0]=False
+    ids=np.flatnonzero(domain)
+    if not len(ids):return invalid
+    winners=ids[scores[ids]==scores[ids].max()]
+    if len(winners)!=1:return invalid
+    k=int(winners[0])
+    j,i=np.where(labels==k)
+    x=(i-(SIDE-1)*.5)*SCALE
+    y=(j-(SIDE-1)*.5)*SCALE
+    cx,cy=x.mean(),y.mean()
+    u=x-cx;v=y-cy
+    return [len(i),cx,cy,4*np.mean(u*u),4*np.mean(u*v),4*np.mean(v*v)]
+
 @torch.inference_mode()
-def moments(net,gray,box,grid):
+def moments(net,gray,box,grid,region="whole"):
     x,y=grid
     px=x+RADIUS-.5;py=y+RADIUS-.5
     bounds=torch.from_numpy(np.asarray(box,np.float32)).to(x.device)[:,:,None,None]
@@ -167,6 +194,11 @@ def moments(net,gray,box,grid):
     c=channels(image,known,grid)
     with torch.autocast(device_type=x.device.type,dtype=torch.float16,enabled=x.is_cuda):
         logits=net(c)[:,0].float()
+    if region=="connected":
+        values=logits.cpu().numpy()
+        if not np.isfinite(values).all():raise FloatingPointError('分割输出数值异常')
+        return np.asarray([region_moments(v,p) for v,p in zip(values,gray)])
+    if region!="whole":raise ValueError('未知的椭圆区域定义')
     w=(logits>0).float()
     area=w.sum((1,2))
     mass=area.clamp_min(1)
@@ -209,7 +241,9 @@ def refine(item):
     return [center[0]+left,center[1]+top,*list(2*r),deg,rms,contrast]
 
 class Estimator:
-    def __init__(self,weights):
+    def __init__(self,weights,region="whole"):
+        if region not in {"whole","connected"}:raise ValueError("未知的椭圆区域定义")
+        self.region=region
         self.net=load(weights)
         self.grid=pixel_grid('cuda')
     def batch(self,gray,peaks,pool=None,timing=None):
@@ -222,7 +256,7 @@ class Estimator:
         begin=perf_counter()
         patches,box,orig=zip(*(crop(gray[i],xy) for i,xy,p in queries))
         ready=perf_counter()
-        estimate=moments(self.net,patches,box,self.grid)
+        estimate=moments(self.net,patches,box,self.grid,self.region)
         if not np.isfinite(estimate).all():raise FloatingPointError('网络预测数值异常')
         solved=perf_counter()
         data=((gray[i],xy,origin,desc) for (i,xy,p),origin,desc in zip(queries,orig,estimate))
@@ -247,15 +281,15 @@ def bitmap(item):
         palette=np.frombuffer(fp.read(1024),np.uint8).reshape(256,4)
         if not np.all(palette[:,:3]==np.arange(256)[:,None]):raise ValueError('调色板不是灰度')
         return np.memmap(fp,dtype=np.uint8,mode='r',offset=1078,shape=(3000,4096))[::-1]
-def replay(log,weights):
+def replay(log,weights,region="whole"):
     from concurrent.futures import ThreadPoolExecutor
     with log.stage('load'):
         source=one('flightlab/v8_HeatmapCNN/results/*/measurements.jsonl')
         raw=[json.loads(s) for s in source.read_text().splitlines()]
         assert [r['frame'] for r in raw]==FRAMES.tolist()
         save(log.out/'configuration.json',dict(stage='预先计算的热图峰值到原图椭圆',source=source.parent.name,weights=weights.name,
-              model='EllipseNet',notes='测速包括局部原图读取和网络分割、边缘定位。未计前级热图和后续身份分配。'))
-        estimator=Estimator(weights)
+              model='EllipseNet',region=region,notes='测速包括局部原图读取和网络分割、边缘定位。未计前级热图和后续身份分配。'))
+        estimator=Estimator(weights,region)
         torch.cuda.synchronize()
         torch.cuda.reset_peak_memory_stats()
     with log.stage('recognition'):
@@ -293,6 +327,7 @@ def cli():
     parser.add_argument('--steps',type=int,default=1600)
     parser.add_argument('--batch',type=int,default=64)
     parser.add_argument('--weights',type=Path)
+    parser.add_argument('--region',choices=['whole','connected'],default='whole',help='whole 沿用 v9 的全前景矩；connected 使用 v9.1 单连通区域矩')
     args=parser.parse_args()
     cv2.setNumThreads(1)
     recording.LAB=FOLDER
@@ -302,6 +337,7 @@ def cli():
         print(path)
     else:
         if args.weights is None:raise ValueError('必须给出训练目录')
-        with Session('v9_EllipseNet','原图分割和梯度测量',2944) as log:
-            replay(log,args.weights)
+        name='v9_EllipseNet' if args.region=='whole' else 'v9.1'
+        with Session(name,'原图分割和梯度测量',2944) as log:
+            replay(log,args.weights,args.region)
 if __name__=='__main__':cli()
