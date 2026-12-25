@@ -22,7 +22,7 @@ def occupied(group=None,seconds=1.2):
         # 过滤仅偶尔唤醒的内核服务，不排除其他用户的低占用作业。
         if i in a and ticks-a[i][0]<=seconds*os.sysconf('SC_CLK_TCK')*.05:
             try:
-                if name=='xdg-document-po' and state=='S' and os.path.basename(os.readlink(f'/proc/{i}/exe'))=='xdg-document-portal':continue
+                if name in {'xdg-document-po','xdg-desktop-por'} and state=='S' and os.path.basename(os.readlink(f'/proc/{i}/exe')).startswith(('xdg-document-portal','xdg-desktop-portal')):continue
                 if name=='ssh' and state=='S' and b'-M' in Path(f'/proc/{i}/cmdline').read_bytes().split(bytes(1)) and ticks-a[i][0]<=1:continue
                 if name.startswith('code-') and '/.vscode-server/code-' in os.readlink(f'/proc/{i}/exe'):continue
                 if name in {'pulseaudio','pipewire','wireplumber','systemd','lightdm-gtk-gre','Xorg','dbus-daemon','at-spi-bus-laun','gvfsd','gmain','dbus-broker'}:continue
