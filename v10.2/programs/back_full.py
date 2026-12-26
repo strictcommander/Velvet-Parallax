@@ -45,7 +45,8 @@ def measure(directory,intervals,data,shape,shape_path,label):
     reference[target|blind_mask()]=np.nan
     stamp,rel=ticks()
     masked=(t,p,c,reference,rel.mean(1))
-    event(directory,'原图逐帧拟合开始',mode=label,source=str(path.relative_to(ROOT)),shape=str(shape_path.relative_to(ROOT)),intervals=intervals)
+    # 两个文件均来自本次输出，归档后仍可按相对路径找到。
+    event(directory,'原图逐帧拟合开始',mode=label,source=str(path.relative_to(directory.parent)),shape=str(shape_path.relative_to(directory.parent)),intervals=intervals)
     samples_per_edge=shape[0].shape[1]
     clock=time.perf_counter()
     records=[]
@@ -92,7 +93,7 @@ def measure(directory,intervals,data,shape,shape_path,label):
     with (directory/'direct.npz').open('xb') as f:
         np.savez(f,frames=FRAMES,signs=np.array([1,-1]),T=t,P=p,body=x,trial=trial,geometry=geometry,target=target,
                  columns=np.array('最小特征值,最大特征值,内点总数,有支持轮廓数,相机数,法向残差中位数,信息权重和,最大正向夹角余弦,可见尾翼相机数,可见主翼相机数'.split(',')),
-                 support=counts,scores=scores,samples_per_edge=samples_per_edge,seconds=seconds,source=str(path.relative_to(ROOT)),
-                 lines_path=str(shape_path.relative_to(ROOT)))
+                 support=counts,scores=scores,samples_per_edge=samples_per_edge,seconds=seconds,source=str(path.relative_to(directory.parent)),
+                 lines_path=str(shape_path.relative_to(directory.parent)))
     event(directory,'双向原始测量已封存',seconds=seconds,records=len(records),profiles=n)
     return directory/'direct.npz'

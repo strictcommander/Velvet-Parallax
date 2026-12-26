@@ -54,7 +54,8 @@ def capture(item):
     return uv,nrm,profile,valid,grad,ds,seconds,at,now()
 def calibrate(src,dest):
     start=time.perf_counter()
-    event(dest,'形状拟合开始',source=str(src.relative_to(ROOT)))
+    # 日志以本次输出根为基准，允许将独立结果写在程序目录外。
+    event(dest,'形状拟合开始',source=str(src.relative_to(dest.parent)))
     data=np.load(src/'profiles.npz')
     pair,inner,basis=data['pairs'],data['inside'],data['basis']
     profiles=data['profiles']
