@@ -1,4 +1,4 @@
-"""v11 预注册采集核验。只读四份 frames.csv，不导入识别、相机或历史参考。"""
+"""v11 预注册采集核验。只读各机 frames.csv，不导入识别、相机或历史参考。"""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
@@ -8,9 +8,9 @@ import csv
 import json
 import math
 import sys
+from black_data import CAMERAS
 
 BASE = Path(__file__).resolve().parents[2]
-CAMERAS = ('BC-PC01-C0', 'BC-PC01-C1', 'BC-PC08-C0', 'BC-PC08-C1')
 FRAMES = tuple(range(135, 871))
 BLOCK = 16
 TZ = timezone(timedelta(hours=8))
@@ -133,7 +133,7 @@ def main():
     table(out/'progress.csv',['frame','checked_at_beijing','groups','records','elapsed_seconds'],logs)
     hold = set(holdout)
     split_sizes = {'development':len(FRAMES)-len(hold),'holdout':len(hold)}
-    rows = [[c,','.join(d for d in CAMERAS if d != c),role,n,3*n,n]
+    rows = [[c,','.join(d for d in CAMERAS if d != c),role,n,(len(CAMERAS)-1)*n,n]
             for c in CAMERAS for role,n in split_sizes.items()]
     table(out/'held_camera.csv',['excluded','remaining','split','groups','input_records','held_records'],rows)
     # 从导出表逐行复查，防止训练方误把未连续的开发区间连为相邻帧。
@@ -154,7 +154,7 @@ def main():
                    development_spread_ticks=distribution([v for f,v in spread.items() if f not in hold]),
                    holdout_spread_ticks=distribution([spread[f] for f in hold]),
                    maximum_fraction_of_shortest_period=max(spread.values())/period,
-                   held_predictions_possible_by_clock=4*len(FRAMES), observable_points=None, observable_poses=None,
+                   held_predictions_possible_by_clock=len(CAMERAS)*len(FRAMES) if len(CAMERAS)>=3 else 0, camera_count=len(CAMERAS), observable_points=None, observable_poses=None,
                    note='各机按首帧独立归零。清单内无时钟频率和曝光偏置，时间量均为原始计数。缺少黑点和相机独立标定，无法仅据此判断几何可观测性。')
     save(out/'summary.json',results)
     print(json.dumps(results,ensure_ascii=False))

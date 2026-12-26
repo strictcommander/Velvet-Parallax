@@ -10,7 +10,23 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 LAB = ROOT / 'flightlab'
 WORK = LAB / 'work' / 'black11'
-CAMERAS = ('BC-PC01-C0', 'BC-PC01-C1', 'BC-PC08-C0', 'BC-PC08-C1')
+DEFAULT_CAMERAS = ('BC-PC01-C0', 'BC-PC01-C1', 'BC-PC08-C0', 'BC-PC08-C1')
+
+
+def camera_names(a):
+    """顺序决定相机编号。名称必须与标定记录和每台相机的原图目录完全一致。"""
+    if not isinstance(a, (list, tuple)) or len(a) < 2:
+        raise ValueError('多机重建至少需要两台相机')
+    for name in a:
+        if (not isinstance(name, str) or not name.strip() or name in {'.', '..', 'combined'}
+                or name.strip() != name or '/' in name or '\\' in name or not name.isprintable()):
+            raise ValueError('相机名称不是有效的唯一目录名')
+    if len(a) != len(set(a)):
+        raise ValueError('相机列表含重复编号')
+    return tuple(a)
+
+
+CAMERAS = camera_names(json.loads(os.environ.get('FLIGHTLAB_CAMERAS_JSON', json.dumps(DEFAULT_CAMERAS))))
 FRAMES = np.arange(135, 871, dtype=np.int32)
 ZONE = timezone(timedelta(hours=8))
 
@@ -20,7 +36,7 @@ def stamp():
 
 
 def holdout(frame):
-    """16 组一段，整段分配，四机使用同一份划分。"""
+    """16 组一段，整段分配，各机使用同一份划分。"""
     return ((np.asarray(frame, dtype=int) - 135) // 16) % 5 == 2
 
 
@@ -31,10 +47,11 @@ def blocks(frame):
     return np.split(frame, np.flatnonzero((np.diff(frame) != 1) | np.diff(holdout(frame))) + 1)
 
 
-def clock():
+def clock(input_root=ROOT/'input'):
+    input_root = Path(input_root).resolve(strict=True)
     ticks = []
     for cam in CAMERAS:
-        with (ROOT / 'input' / cam / 'frames.csv').open(encoding='utf-8-sig') as stream:
+        with (input_root / cam / 'frames.csv').open(encoding='utf-8-sig') as stream:
             by_id = {}
             for r in csv.DictReader(stream):
                 n = int(r['index'])
@@ -63,8 +80,8 @@ def load(file, fields=None):
 def calibrated(path):
     z = load(path, ('T', 'P'))
     T, P = z['T'].astype(float), z['P'].astype(float)
-    if T.shape != (4, 3, 4) or P.shape != (4, 9):
-        raise ValueError('需要四台相机和完整的镜头参数')
+    if T.shape != (len(CAMERAS), 3, 4) or P.shape != (len(CAMERAS), 9):
+        raise ValueError('相机数量和镜头参数必须与本次配置一致')
     if not np.isfinite(T).all() or not np.isfinite(P).all() or not (P[:, :2] > 0).all():
         raise ValueError('标定参数无效')
     R = T[:, :, :3]
@@ -109,6 +126,10 @@ class Record:
         self.previous = self.begin
         self.path = WORK / 'main' / version / 'results' / (
             'frame_000135-frame_000870_' + version + '_' + task + '_' + stamp())
+        if getattr(args, 'output', None) is not None:
+            self.path = Path(args.output).resolve()
+        if not self.path.is_relative_to(WORK.resolve()) or self.path == WORK.resolve():
+            raise ValueError('输出只能写入独立试验目录内的新位置')
         self.path.mkdir(parents=True, exist_ok=False)
         report(self.path / 'configuration.json', dict(version=version, task=task,
                start=datetime.now(ZONE).isoformat(), pid=os.getpid(), args=vars(args)))

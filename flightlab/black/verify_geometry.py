@@ -1,10 +1,9 @@
-"""独立复核四机黑点。只接收本轮数组，不读取任何结果目录或参考轨迹。"""
+"""独立复核多机黑点。只接收本轮数组，不读取任何结果目录或参考轨迹。"""
 from itertools import combinations
 import numpy as np
 
 _EPS = np.finfo(float).eps
 _TOL = np.sqrt(_EPS)
-_PAIRS = tuple(combinations(range(4), 2))
 
 
 def _check_array(value, size, label):
@@ -26,10 +25,10 @@ def _check_rotation(matrices):
 
 
 def _calibration(T, P):
-    _check_rotation(np.asarray(T)[...,:3])
     t, p = np.asarray(T, dtype=float), np.asarray(P, dtype=float)
-    if t.shape != (4,3,4) or p.shape != (4,9):
-        raise ValueError('需要四台相机的 3×4 外参和 9 个内参')
+    if t.ndim != 3 or t.shape[1:] != (3,4) or len(t)<2 or p.shape != (len(t),9):
+        raise ValueError('需要至少两台相机的 3×4 外参和 9 个内参')
+    _check_rotation(np.asarray(T)[...,:3])
     if not (np.isfinite(t).all() and np.isfinite(p).all() and (p[:,:2]>0).all()):
         raise ValueError('相机焦距或内外参无效')
     return t,p
@@ -68,7 +67,7 @@ def _project(xyz, t, p, jacobian=False):
 
 
 def project(X, T, P):
-    """世界坐标 (...,3) 转为 (...,4,2) 像素和 (...,4) 深度。非正深度无像素结果。"""
+    """世界坐标 (...,3) 转为 (...,C,2) 像素和 (...,C) 深度。非正深度无像素结果。"""
     return _project(_check_array(X,(3,),'世界点'), *_calibration(T,P))
 
 
@@ -132,8 +131,8 @@ def _refine(xyz, pixels, rays, t, p, status):
         if not len(active):
             break
         seen = visible[front]
-        A = np.where(seen[...,None,None],j[front],0.).reshape(-1,8,3)
-        error = np.where(seen[...,None],pixels[active]-q[front],0.).reshape(-1,8)
+        A = np.where(seen[...,None,None],j[front],0.).reshape(-1,2*len(t),3)
+        error = np.where(seen[...,None],pixels[active]-q[front],0.).reshape(-1,2*len(t))
         step, rank, cond = _least_squares(A,error,2*seen.sum(1))
         condition[active] = cond
         count[active] += 1
@@ -177,7 +176,7 @@ def _triangulate_batch(uv,t,p):
     minimum = np.full(n,np.nan)
     maximum = np.full(n,np.nan)
     baseline = np.zeros(n)
-    for a,b in _PAIRS:
+    for a,b in combinations(range(len(t)), 2):
         valid = good[:,a]&good[:,b]
         v = direction[valid,a]
         w = direction[valid,b]
@@ -190,7 +189,7 @@ def _triangulate_batch(uv,t,p):
     D = np.eye(3)-direction[...,None]*direction[...,None,:]
     D = np.where(good[...,None,None],D,0.)
     rhs = np.einsum('ncij,cj->nci',D,centers)
-    xyz,rank,ray_condition = _least_squares(D.reshape(n,12,3),rhs.reshape(n,12),3*rows)
+    xyz,rank,ray_condition = _least_squares(D.reshape(n,3*len(t),3),rhs.reshape(n,3*len(t)),3*rows)
     status[(status=='pending')&(rank<3)] = 'ray_rank_deficient'
     cond,steps = _refine(xyz,uv,use,t,p,status)
     xyz[status!='ok'] = np.nan
@@ -204,15 +203,15 @@ def _triangulate_batch(uv,t,p):
 
 
 def triangulate(uv,T,P):
-    """单点或多点像素 (...,4,2) 交会。未解及不可比较项不生成数值。"""
+    """单点或多点像素 (...,C,2) 交会。未解及不可比较项不生成数值。"""
     return _triangulate(uv,*_calibration(T,P))
 
 
 def _triangulate(uv,t,p):
     data = _check_array(uv,(2,),'像点')
-    if data.shape[-2:] != (4,2) or data.size==0:
-        raise ValueError('输入必须包含四个机位的非空观测网格')
-    flat = data.reshape(-1,4,2)
+    if data.shape[-2:] != (len(t),2) or data.size==0:
+        raise ValueError('输入必须包含与相机数相符的非空观测网格')
+    flat = data.reshape(-1,len(t),2)
     chunks = [_triangulate_batch(flat[i:i+2048],t,p) for i in range(0,len(flat),2048)]
     return {key:np.concatenate([v[key] for v in chunks]).reshape(data.shape[:-2]+a.shape[1:])
             for key,a in chunks[0].items()}
@@ -220,12 +219,12 @@ def _triangulate(uv,t,p):
 
 def _fixed_camera_drop(measurements,t,p):
     # 对应已给定，只能检验几何一致性。严格的留机验证必须独立重跑检测与身份求解。
-    flat = measurements.reshape(-1,4,2)
+    flat = measurements.reshape(-1,len(t),2)
     known = np.isfinite(flat[...,0])
     eligible = known & (known.sum(1,keepdims=True)>=3)
     predicted = np.full_like(flat,np.nan)
     status = np.where(known,'insufficient_views','no_measurement').astype('<U24')
-    for c in range(4):
+    for c in range(len(t)):
         idx = np.flatnonzero(eligible[:,c])
         if not len(idx):
             continue
@@ -359,9 +358,9 @@ def _summarize(mask,obs,direct,held,poses,dist):
     def per_camera(error,eligible):
         selected = error[mask]
         return dict(total=distribution(selected[eligible],pixels=True),
-                    cameras=[distribution(selected[:,c][eligible[:,c]],pixels=True) for c in range(4)])
+                    cameras=[distribution(selected[:,c][eligible[:,c]],pixels=True) for c in range(obs.shape[1])])
     return dict(groups=int(mask.sum()),observations=int(measured.sum()),without_points=int((cameras==0).sum()),
-                cameras_per_group=np.bincount(cameras,minlength=5).tolist(),
+                cameras_per_group=np.bincount(cameras,minlength=obs.shape[1]+1).tolist(),
                 multi_view_targets=int(multi.sum()),direct_states=_counts(direct['status'][mask][multi]),
                 direct_frames_noncollinear=int((direct['rank_3d'][mask]>=2).sum()),
                 emitted_poses=int(poses['emitted'][mask].sum()),pose_states=_counts(poses['status'][mask]),
@@ -378,8 +377,8 @@ def _summarize(mask,obs,direct,held,poses,dist):
 def evaluate(T,P,obs,body,pose,frames,*,reference_distances=None):
     """固定对应几何复核。返回详细数组和可序列化的分段 summary，不决定身份真实性或全局唯一性。
 
-    obs 为 (n,4,M,2)，body 为 (M,3)，pose 为 (n,3,4) 机体到世界。
-    direct、held 按 (n,M,4) 存逐观测误差；poses 的误差按 (n,4,M) 排列。
+    obs 为 (n,C,M,2)，body 为 (M,3)，pose 为 (n,3,4) 机体到世界。
+    direct、held 按 (n,M,C) 存逐观测误差；poses 的误差按 (n,C,M) 排列。
     帧号按原始清单，不用数组行号替代。扭曲后的原始像素左上为 (0,0)。
     """
     t,p = _calibration(T,P)
@@ -391,7 +390,7 @@ def evaluate(T,P,obs,body,pose,frames,*,reference_distances=None):
         raise ValueError('需要严格递增的非空原始帧号')
     if np.any((idx<135)|(idx>870)):
         raise ValueError('原始帧号不在预注册区间')
-    if model.ndim!=2 or not len(model) or xy.shape!=(len(idx),4,len(model),2) or given.shape!=(len(idx),3,4):
+    if model.ndim!=2 or not len(model) or xy.shape!=(len(idx),len(t),len(model),2) or given.shape!=(len(idx),3,4):
         raise ValueError('观测、位姿、机体点或帧号的维度不匹配')
     _check_rotation(np.asarray(pose)[np.isfinite(given[:,0,0]),:,:3])
     for i,cam in np.argwhere(np.isfinite(xy[...,0]).sum(2)>1):
