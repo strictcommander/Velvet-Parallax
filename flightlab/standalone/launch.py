@@ -1,4 +1,5 @@
 """每次从原图启动一次独立进程。只挂载本版本代码、必需模型、原图、原始标定和本次新目录。"""
+from dataclasses import replace
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
 import argparse
@@ -15,6 +16,24 @@ WORK = LAB/'work'/'black11'/'speed'/'standalone'
 SOURCE = LAB/'standalone'
 VENDOR = BASE/'单点跟踪'/'预训练对比_20261217'
 PYTHON = BASE/'MoSE3'/'.venv'/'bin'/'python'
+BLACK = BASE/'v11_独立黑点'
+PLANS = dict(PLANS, v11=replace(PLANS['v11'], source=str((BLACK/'programs'/'core'/'black_run.py').relative_to(BASE))))
+
+
+def black_entry():
+    """校验实体包清单，隔离环境只挂载本版的核心依赖。"""
+    files = BLACK/'programs'/'core'
+    entry = BLACK/'programs'/'run.py'
+    manifest = BLACK/'configs'/'version.json'
+    for path in (files, entry, manifest):
+        if path.resolve(strict=True) != path:
+            raise ValueError('v11 需要独立的实体程序与配置')
+    spec = json.loads(manifest.read_text(encoding='utf-8'))
+    actual = sorted(p.name for p in files.iterdir())
+    if (spec['name'] != 'v11' or spec['files'] != actual or 'black_run.py' not in actual
+            or any(p.is_symlink() or not p.is_file() for p in files.iterdir())):
+        raise ValueError('v11 程序和清单不一致')
+    return entry, files
 
 
 def independent(path):
@@ -73,16 +92,17 @@ class Sandbox:
                 self.attach(file, (dest or source)/file.name)
 
     def programs(self, plan, a):
-        if plan.family == 'black' and not (LAB/'black'/'black_run.py').is_file():
-            raise FileNotFoundError('纯黑点专用入口尚未安装')
         self.attach(BASE/'MoSE3'/'.venv')
-        self.attach(LAB/'lib')
         if plan.family == 'black':
-            self.code(LAB/'black')
-            for pattern in ('*.cpp', '*.html', '*.js'):
-                for file in (LAB/'black').glob(pattern):
-                    self.attach(file)
+            # 项目树已被空目录遮蔽，沿用程序内部的虚拟路径，不读取共享算法目录。
+            _, files = black_entry()
+            self.attach(files, LAB/'black')
+            for name in ('scipy', 'pycolmap'):
+                metadata, = (LAB/'lib').glob(name+'-*.dist-info')
+                for package in (name, name+'.libs', metadata.name):
+                    self.attach(LAB/'lib'/package)
             return
+        self.attach(LAB/'lib')
         needed = ['catalogue', 'pipeline', 'field_calibration', 'field_frames', 'reconstruction']
         if plan.family == 'mose':
             needed += ['queries', 'independent_query']
@@ -280,6 +300,17 @@ def main():
         p.error('参考相机选项只供 v11 独立入口')
     if a.version in PACKAGES:
         os.execv(sys.executable, packaged(plan, a))
+    if plan.family == 'black' and a.check:
+        entry, _ = black_entry()
+        target = a.output or WORK
+        if target.resolve() != target.absolute() or not target.resolve().is_relative_to(LAB/'work'/'black11'):
+            p.error('v11 检查目录必须在本次工作区内')
+        target.mkdir(parents=True, exist_ok=True)
+        cmd = [sys.executable, '-Bu', entry, '--workspace', BASE, '--software', LAB/'lib',
+               '--output-root', target, '--check']
+        if a.cameras:
+            cmd += ['--cameras', *a.cameras]
+        os.execv(sys.executable, list(map(str, cmd)))
     if a.check or a.python or a.package_root or a.vision_dir:
         p.error('此版不使用实体打包环境参数')
     if plan.family == 'native' and (len(AIR) != 4 or a.cameras):
