@@ -36,9 +36,15 @@ def camera_proposals(T, P, k, body, index, xy, pixel):
     data = X[good]
     if np.linalg.matrix_rank(data-data.mean(0)) < 2:
         return []
-    fits = cv2.solvePnPGeneric(data, uv[good], K, distortion, flags=cv2.SOLVEPNP_SQPNP)
-    for rv, tv in zip(fits[1], fits[2]):
-        proposals.append(camera_to_world(rv, tv, T[k]))
+    # SQPnP 的定义域是去畸变归一化坐标总方差至少 1e-5（OpenCV 5.0 sqpnp.cpp）。
+    # EPNP 与 SQPnP 是独立候选。后者无定义时不调用，所有原始测量仍参与统一几何评分。
+    rays = cv2.undistortPoints(uv[good, None, :], K, distortion).reshape(-1, 2)
+    if not np.isfinite(rays).all():
+        raise ValueError("归一化射线出现非有限值")
+    if np.var(rays, axis=0).sum() >= 1e-5:
+        fits = cv2.solvePnPGeneric(data, uv[good], K, distortion, flags=cv2.SOLVEPNP_SQPNP)
+        for rv, tv in zip(fits[1], fits[2]):
+            proposals.append(camera_to_world(rv, tv, T[k]))
     return [H for H in proposals if np.isfinite(H).all()]
 
 

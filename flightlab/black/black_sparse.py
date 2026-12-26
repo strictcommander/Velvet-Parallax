@@ -78,8 +78,9 @@ def combine(pool, section, cameras, scene, policy, search, measured, backward=Fa
     if backward:
         raise ValueError('双向模式已包含反序')
     inputs = (pool, section, cameras, scene, policy, search, measured)
-    forward = run_section(*inputs)
-    backward_rows = run_section(*inputs, backward=True)
+    cold = {}
+    forward = run_section(*inputs, cold=cold)
+    backward_rows = run_section(*inputs, backward=True, cold=cold)
     return [decide(a, b, scene, policy) for a, b in zip(forward, backward_rows)]
 
 

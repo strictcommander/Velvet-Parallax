@@ -10,7 +10,9 @@ const cameras = rec.cameras.map((name, i) => {
   const stat = document.createElement('span')
   const canvas = document.createElement('canvas')
   cap.append(name, stat)
-  box.append(cap, canvas)
+  const text = document.createElement('div')
+  text.className='measure'
+  box.append(cap, canvas, text)
   $('cameras').append(box)
   canvas.setAttribute('aria-label',name+' 实测黑点')
   canvas.onclick = ev => {
@@ -20,7 +22,7 @@ const cameras = rec.cameras.map((name, i) => {
     scores.sort((a,b)=>a[0]-b[0])
     if(scores.length && scores[0][0]<16){$('track').value=String(scores[0][1]); updateTrack()}
   }
-  return {canvas,stat}
+  return {canvas,stat,text}
 })
 const readouts = ['X','横滚','Y','俯仰','Z','偏航'].map((a,i) => {
   const div=document.createElement('div'), name=document.createElement('span'), out=document.createElement('strong')
@@ -183,19 +185,84 @@ function timeline(){
   }
 }
 function cameraPanels(a){
-  cameras.forEach(({canvas,stat},k)=>{
+  cameras.forEach(({canvas,stat,text},k)=>{
     const {c,w,h}=surface(canvas)
     c.fillStyle='#f1f6f8';c.fillRect(0,0,w,h)
     const list=a.uv[k]
     stat.textContent=list.length+' 点'
+    const pick=list.find(q=>q[0]===active)
+    if(active<0){
+      text.textContent=list.length?('刚体重投影在 1 px 内 '+list.filter(q=>q[3]<=1).length+' / '+list.length+'，身份争议 '+list.filter(q=>q[4]).length+' 条'):'本机没有可核对的测量'
+    }else{
+      text.textContent=pick?(rec.ids[active]+'　('+pick[1].toFixed(2)+', '+pick[2].toFixed(2)+') px　误差 '+pick[3].toFixed(2)+' px　暗峰 '+pick[5]+(pick[4]?'　身份争议':'')):rec.ids[active]+'　本机本帧未测得'
+    }
     if(!list.length){message(c,w,h,'无已匹配黑点');return}
-    for(const [id,x,y] of list){
+    for(const [id,x,y,err,disputed] of list){
       let p=[x*w/rec.size[0],y*h/rec.size[1]]
-      disk(c,p,id===active?4:2.4,id===active?accent:ink)
+      disk(c,p,id===active?4:2.4,id===active?accent:disputed?'#8650b5':ink)
       if(id===active)disk(c,p,8,accent,false)
     }
   })
 }
+const curves=['X','横滚','Y','俯仰','Z','偏航'].map((name,j)=>{
+  const box=document.createElement('div'),canvas=document.createElement('canvas')
+  const title=document.createElement('h3'),out=document.createElement('span')
+  title.append(name+'  '+(j%2?'°':rec.unit),out)
+  box.className='trace';box.append(title,canvas);$('curves').append(box)
+  canvas.setAttribute('aria-label',name+' 随采集时间变化，点击定位')
+  canvas.onclick=ev=>{
+    const w=canvas.getBoundingClientRect().width
+    const want=rows[0].t+(ev.offsetX-54)/Math.max(1,w-62)*(rows[n-1].t-rows[0].t)
+    let nearest=0
+    for(let i=1;i<n;i++)if(Math.abs(rows[i].t-want)<Math.abs(rows[nearest].t-want))nearest=i
+    jump(nearest)
+  }
+  return {canvas,out,values:[],lo:0,hi:0}
+})
+function series(){
+  $('traceTitle').textContent=(active<0?'结构原点轨迹':'黑点 '+rec.ids[active]+' 的直接三维测量')+'与姿态角'
+  $('bodyCenter').disabled=active<0
+  curves.forEach((q,j)=>{
+    q.values=rows.map((a,i)=>j%2?a.euler[j>>1]:(trajectory[i]?.[j>>1]??null))
+    let valid=q.values.filter(x=>x!==null)
+    q.lo=valid.length?Math.min(...valid):null
+    q.hi=valid.length?Math.max(...valid):null
+  })
+}
+function traces(){
+  const end=rows[n-1].t, start=rows[0].t
+  curves.forEach(({canvas,out,values,lo,hi},j)=>{
+    const {c,w,h}=surface(canvas),unit=j%2?'°':' '+rec.unit
+    const v=values[index], pen=j%2?teal:sea, precision=j%2?2:4
+    out.textContent=v===null?'未测得':v.toFixed(precision)+unit
+    if(hi===null){message(c,w,h,'这一身份没有直接三维测量');return}
+    const L=54,R=w-8,T=10,B=h-22
+    const x=i=>L+(R-L)*(rows[i].t-start)/(end-start||1)
+    const y=a=>hi===lo?(B+T)/2:B-(B-T)*(a-lo)/(hi-lo)
+    c.fillStyle='#e9f2fa'
+    for(let i=0;i<n;i++)if(rows[i].held){
+      const a=i?(x(i-1)+x(i))/2:L,b=i<n-1?(x(i+1)+x(i))/2:R
+      c.fillRect(a,T,b-a+.3,B-T)
+    }
+    for(const yy of [T,(T+B)/2,B])line(c,[L,yy],[R,yy],grid,.7)
+    c.textAlign='right';c.fillStyle='#4c697a'
+    c.fillText(hi.toFixed(j%2?1:3),L-7,T+4)
+    if(hi!==lo)c.fillText(lo.toFixed(j%2?1:3),L-7,B+4)
+    c.fillText(end.toFixed(2)+' s',R,h-4)
+    c.textAlign='left';c.fillText(start.toFixed(2)+' s',L,h-4)
+    c.beginPath()
+    for(let i=0;i<n;i++){
+      if(values[i]===null)continue
+      const split=!i||values[i-1]===null||rows[i].frame!==rows[i-1].frame+1||(j%2&&Math.abs(values[i]-values[i-1])>180)
+      if(split){c.moveTo(x(i),y(values[i]));c.lineTo(x(i)+.01,y(values[i]))}
+      else c.lineTo(x(i),y(values[i]))
+    }
+    c.lineWidth=1.55;c.strokeStyle=pen;c.stroke()
+    line(c,[x(index),T-3],[x(index),B+2],accent,1)
+    if(v!==null)disk(c,[x(index),y(v)],3.6,accent)
+  })
+}
+$('bodyCenter').onclick=()=>{$('track').value='-1';updateTrack()}
 function draw(){
   const a=rows[index]
   $('frame').textContent=a.frame
@@ -213,11 +280,12 @@ function draw(){
   readouts.forEach((el,i)=>el.textContent=val[i]==null?'—':val[i].toFixed(i%2?2:4))
   $('counts').textContent=counts[index]+' 个图像观测，'+a.xyz.length+' 个直接三维点'
   $('hint').textContent=(a.held?'留出时段':'开发时段')+'　'+(active<0?'结构原点':('黑点 '+rec.ids[active]+(trajectory[index]?' 已三角测量':' 本帧无直接三维位置')))
-  plot($('scene'),false);plot($('detail'),true);timeline();cameraPanels(a)
+  plot($('scene'),false);plot($('detail'),true);timeline();cameraPanels(a);traces()
 }
 function updateTrack(){
   active=Number($('track').value)
   trajectory=rows.map(a=>at(a,active))
+  series()
   draw()
 }
 function stop(){

@@ -116,7 +116,7 @@ def hypothesis(pool, frame, cameras, scene, policy, search, measured, history):
     return meta
 
 
-def run_section(pool, frames, cameras, scene, policy, search, measured, *, backward=False):
+def run_section(pool, frames, cameras, scene, policy, search, measured, *, backward=False, cold=None):
     """遇到留出边界、时间不连续或任何未解状态立即断开。"""
     frames = np.asarray(frames, int)
     if len(blocks(frames)) != 1 or not np.isin(frames, pool.frames).all():
@@ -124,7 +124,13 @@ def run_section(pool, frames, cameras, scene, policy, search, measured, *, backw
     history, outputs = [], []
     for f in (frames[::-1] if backward else frames):
         t = perf_counter()
-        fit = hypothesis(pool, int(f), cameras, scene, policy, search, measured, history)
+        # 同一相机组、同一构型、同一时段内，没有历史输入时正反方向的定位问题完全相同。
+        if not history and cold is not None and int(f) in cold:
+            fit = dict(cold[int(f)])
+        else:
+            fit = hypothesis(pool, int(f), cameras, scene, policy, search, measured, history)
+            if not history and cold is not None:
+                cold[int(f)] = dict(fit)
         fit['seconds'] = perf_counter()-t
         outputs.append(fit)
         if 'pose' in fit:
@@ -160,7 +166,8 @@ def replay(pool, scene, cameras, policy, *, measured=None, backward=False):
             or len(cameras) != len(set(cameras))):
         raise ValueError('机位选择错误')
     allowed = np.isin(pool.cam, cameras)
-    search = allowed & (pool.dark_corr > policy.correlation)
+    search = np.zeros(len(allowed), bool)
+    search[allowed] = pool.dark_corr[allowed] > policy.correlation
     if measured is None:
         measured = search
     if (measured.shape != allowed.shape or measured.dtype.kind != 'b'

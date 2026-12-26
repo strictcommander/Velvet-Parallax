@@ -1,7 +1,7 @@
 """严格留一机。其余相机和留出相机彼此看不到当帧测量或历史状态，分别完成身份指派后才比较。"""
 import numpy as np
 from black_data import CAMERAS, archive, holdout, report
-from verify_geometry import project, triangulate, distribution
+from verify_geometry import _project, _calibration, _check_array, triangulate, distribution
 from rigid_bundle import transform
 
 
@@ -35,6 +35,7 @@ def association_difference(frames, a, b):
 
 def camera_check(T, P, body, pool, full, held, triple, folder):
     """每台相机分别提供一次独立观测和一次排除该机的求解。拒绝混入被留相机。"""
+    T,P = _calibration(T,P)
     frames = pool.frames
     n, m = len(frames), len(body)
     shape = (n, len(CAMERAS), m)
@@ -65,11 +66,16 @@ def camera_check(T, P, body, pool, full, held, triple, folder):
         ids[:, c] = held[c]['ids'][:, c]
         measurements = triple[c]['obs'].swapaxes(1, 2)
         support[:, c] = np.isfinite(measurements[..., 0]).sum(-1)
-        xyz[:, c] = triangulate(measurements, T, P)['xyz']
+        # 其余机位不足两台的格子保持未解，分母与逐项状态照常保留。
+        where = support[:, c] >= 2
+        if where.any():
+            xyz[:, c][where] = triangulate(measurements[where], T, P)['xyz']
         pose_xyz[:, c] = transform(triple[c]['pose'], body)
     pool.validate(frames, ids, obs)
     def predict(values):
-        return np.stack([project(values[:, c], T, P)[0][..., c, :] for c in range(len(CAMERAS))], 1)
+        _check_array(values,(3,),'世界点')
+        return np.stack([_project(values[:,c],T[c:c+1],P[c:c+1])[0][...,0,:]
+                         for c in range(len(CAMERAS))],1)
     direct = predict(xyz)
     from_body = predict(pose_xyz)
     error = np.linalg.norm(direct-obs, axis=-1)

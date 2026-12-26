@@ -115,7 +115,8 @@ def export(source, folder, *, scope, definition, unit, metric, timebase, input_r
                             f'{cam}/frame_{int(f):06d}.bmp'])
             rows.append(dict(frame=f, t=sec, held=bool(holdout(f)), h=h, euler=euler,
                         reason=reasons[i], xyz=[[k,*xyz[k]] for k in np.flatnonzero(tri)],
-                        uv=[[[k,*u[c,k]] for k in np.flatnonzero(seen[c])] for c in range(len(CAMERAS))]))
+                        uv=[[[k,*u[c,k],float(np.round(traced[i,c,k],4)),int(ambiguous[i,c,k]),
+                             int(source_ids[i,c,k])] for k in np.flatnonzero(seen[c])] for c in range(len(CAMERAS))]))
     with output(folder, '黑点三维构型.csv', '身份,结构x,结构y,结构z') as model_file:
         for name, p in zip(keys, body):
             model_file([name, *p])
