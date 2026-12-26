@@ -43,7 +43,11 @@ def incidences(body, pose, T, obs):
     rays = centers(T)[None]-transform(pose, body.mean(0)[None])
     angle = (rays*normal[:, None, :]).sum(2)/np.linalg.norm(rays, axis=2)
     seen = np.isfinite(obs[..., 0]).sum(2)
-    if (angle*seen).sum() < 0:
+    # 未解帧没有视线。零乘 NaN 仍为 NaN，正反号只由有观测部分决定。
+    valid = seen > 0
+    if not np.isfinite(angle[valid]).all():
+        raise ArithmeticError('有效观测无视角方向')
+    if (angle[valid]*seen[valid]).sum() < 0:
         angle *= -1
     return angle
 
