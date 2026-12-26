@@ -283,6 +283,8 @@ def packaged(plan, args):
             cmd += ['--landmarks', independent(args.landmarks)]
         if args.manual:
             cmd.append('--manual')
+        if args.manual_terminal:
+            cmd.append('--manual-terminal')
         cameras = args.cameras or ([] if board else list(AIR))
         if cameras:
             cmd += ['--cameras', *cameras]
@@ -310,12 +312,16 @@ def main():
     model.add_argument('--release', help='v6 已验证正式模型目录名')
     model.add_argument('--trial', choices=PILOTS, help='v6 按原程序试跑，结果不计作正式版')
     p.add_argument('--cameras', nargs='+', default=[])
-    p.add_argument('--manual', action='store_true', help='只用本次原图交互选点，禁止读入历史查询文件')
+    selection = p.add_mutually_exclusive_group()
+    selection.add_argument('--manual', action='store_true', help='只用本次原图交互选点，禁止读入历史查询文件')
+    selection.add_argument('--manual-terminal', action='store_true', help='三标记任务在交互终端按本次首图选点')
     a = p.parse_args()
     if a.version == 'list':
         print(json.dumps([plan.record() for plan in PLANS.values()], ensure_ascii=False, indent=2))
         return
     plan = PLANS[a.version]
+    if a.manual_terminal and (plan.family != 'board' or a.check):
+        p.error('--manual-terminal 仅适用于 v7.4 和 v7.5 的原图任务')
     if a.version == 'v6':
         if not (a.release or a.trial) or a.release in PILOTS:
             p.error('v6 必须明确指定正式 --release 或试跑 --trial，二者不能替代')

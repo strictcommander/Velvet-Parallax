@@ -52,7 +52,11 @@ def run(args, plan, workspace, out, scratch):
         raise ValueError('需要唯一相机目录名')
     if not board and len(cameras) != 4:
         raise ValueError('历史飞机跟踪器固定使用原四机')
-    if args.manual and not plan['queries']:
+    if args.manual_terminal and (not board or args.check or not sys.stdin.isatty()):
+        raise ValueError('首帧终端选点只适用于实际三标记任务，需要交互终端')
+    if not args.check and board and cameras and not (args.manual or args.manual_terminal):
+        raise ValueError('多机散斑需在各机本次首图选取同一物理点')
+    if (args.manual or args.manual_terminal) and not plan['queries']:
         raise ValueError('此算法不使用人工初始化')
     if args.manual and not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         raise ValueError('原图点选需要可用的图形会话')
@@ -148,7 +152,9 @@ def run(args, plan, workspace, out, scratch):
         command.extend(['--setenv', key, str(value)])
     job = dict(version=VERSION, plan=plan, started=now(), first=args.first, last=args.last,
                workers=args.workers, input=None if args.check else str(raw),
-               raw_images=count, manual=args.manual, cameras=cameras, mounts=mounts, check=args.check)
+               raw_images=count, manual=args.manual or args.manual_terminal,
+               manual_terminal=args.manual_terminal, first_view_root=str(raw) if args.manual_terminal else None,
+               cameras=cameras, mounts=mounts, check=args.check)
     log(out/'invocation.json', job)
     command.extend([str(python), '-Bu', str(HERE/'programs'/'compute.py'), str(out)])
     status = subprocess.run(command).returncode
@@ -175,7 +181,9 @@ def main():
     p.add_argument('--workspace', type=Path, default=HERE.parent, help='隔离时隐藏的项目根目录')
     p.add_argument('--first', type=int, default=135)
     p.add_argument('--last', type=int, default=870)
-    p.add_argument('--manual', action='store_true', help='在本次原图上重新点选查询')
+    selection = p.add_mutually_exclusive_group()
+    selection.add_argument('--manual', action='store_true', help='在本次原图上重新点选查询')
+    selection.add_argument('--manual-terminal', action='store_true', help='对照各机首张原图，在终端逐点输入 x,y')
     p.add_argument('--cameras', nargs='+', default=[], help='按标定顺序提供机位目录名，飞机需四机，三标记支持单机或同步多机')
     args = p.parse_args()
     if not (135 <= args.first <= args.last <= 870 and 1 <= args.workers <= 16):

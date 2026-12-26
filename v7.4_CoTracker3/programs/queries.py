@@ -27,3 +27,23 @@ def click(gray, ids):
     if len(np.unique(points, axis=0)) != len(points):
         raise ValueError('查询点重复')
     return points
+
+
+def terminal_points(gray, ids, image_path):
+    """远程无图形会话时，操作者对照本次首张原片逐个输入整数像素。"""
+    import sys
+    if not sys.stdin.isatty():
+        raise ValueError('请使用交互终端，不接受坐标文件或管道')
+    h, w = gray.shape
+    print(f'本次首帧 {image_path}，左上角为 (0,0)，向右为 x，向下为 y', flush=True)
+    names = {'saddle': '鞍点', 'ring': '圆环中心', 'speckle': '同一散斑'}
+    points = []
+    for key in ids:
+        answer = input(f'{names[key]} ({key}) x,y > ')
+        x, y = map(int, answer.split(','))
+        if not (0 <= x < w and 0 <= y < h):
+            raise ValueError('查询坐标不在首帧范围内')
+        if (x, y) in points:
+            raise ValueError('查询点重复')
+        points.append((x, y))
+    return np.asarray(points, dtype=np.float64)

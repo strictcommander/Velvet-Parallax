@@ -4,7 +4,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 from tracks import THREE
-from queries import click
+from queries import click, terminal_points
 from reconstruction import Calibration, calibration, export, save
 from board_measure import saddle, ring
 
@@ -118,11 +118,21 @@ def run(plan, job, out):
         if data and (ids != data[0][1] or stamps != data[0][2]):
             raise ValueError('多相机需逐幅同步时间戳')
         first = read(files[0])
-        query = click(first, THREE) if job['manual'] else first_image(first)
+        if job.get('manual_terminal'):
+            # 原始目录只用于提示操作者。图像仍从本次隔离挂载中读取。
+            source = Path(job['first_view_root']) / files[0].relative_to(root)
+            query = terminal_points(first, THREE, source)
+        elif job['manual']:
+            query = click(first, THREE)
+        else:
+            query = first_image(first)
         offset = base_crop(query)
         references[cam] = dict(file=files[0].name, points=query.tolist(), offset=offset.tolist())
         data.append((files, ids, stamps, query, offset))
-    save(out / 'queries.json', dict(source='本次原图点击' if job['manual'] else '自动首帧查询，散斑按平移信息量定义，无法据此验证历史散斑像素身份', points=references))
+    mode = '本次首图终端选点' if job.get('manual_terminal') else '本次原图点击'
+    if not job['manual']:
+        mode = '自动首帧查询，散斑按平移信息量定义，无法据此验证历史散斑像素身份'
+    save(out / 'queries.json', dict(source=mode, points=references))
     model = load('co')
     all_xy, all_states = ([], [])
     for cam, (files, ids, stamps, query, offset) in zip(cams, data):
