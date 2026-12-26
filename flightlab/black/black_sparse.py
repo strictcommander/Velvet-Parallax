@@ -3,7 +3,7 @@ import numpy as np
 from black_affine import AffineIndex
 from black_chains import isolated
 from black_metric import StereoIndex
-from black_motion import same_pose
+from black_motion import same_pose, same_profile
 from black_replay import run_section
 from black_data import blocks
 
@@ -62,7 +62,8 @@ def decide(left, right, scene, policy):
         return dict(single, route=route+single['route'], seconds=total)
     better, other = (left, right) if left['score'] <= right['score'] else (right, left)
     spread = float(other['score']-better['score'])
-    same = same_pose(scene, scene.body, better, other, policy.scale**2)
+    equivalent = same_profile if policy.profile else same_pose
+    same = equivalent(scene, scene.body, better, other, policy.scale**2)
     if not same and spread <= policy.margin:
         return dict(status='正反序存在竞争解', frame=left['frame'], seconds=total,
                     route='双向检验', votes=better['votes'], gap=spread,

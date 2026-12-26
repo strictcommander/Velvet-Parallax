@@ -24,6 +24,7 @@ class Policy:
     alpha: float = .01
     correlation: float = .88
     conditional: bool = False
+    profile: bool = False
 
     def __post_init__(self):
         if (self.minimum < 4 or min(self.radius, self.scale, self.tolerance, self.descriptor) <= 0
@@ -85,7 +86,7 @@ def hypothesis(pool, frame, cameras, scene, policy, search, measured, history):
         options, votes = scene.search(pool, frame, cameras, search, policy)
     views = pool.views(T, P, frame, mask=measured, cameras=cameras, scale=policy.scale)
     chosen = solve_hypotheses(views, body, options, policy.radius, policy.minimum,
-                              policy.margin, variance=policy.scale**2)
+                              policy.margin, variance=policy.scale**2, profile=policy.profile)
     meta = dict(frame=frame, route=name, votes=votes, tested=chosen['tested'],
                 gap=chosen.get('gap', np.nan), status=chosen['status'],
                 alternatives=chosen.get('alternatives', 0), proposed=chosen.get('n', 0))

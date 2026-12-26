@@ -103,7 +103,26 @@ def same_pose(views, body, best, other, variance):
     return float(np.sum((J @ d)**2)) <= variance*chi2.ppf(.99, 6)
 
 
-def solve_hypotheses(views, body, hypotheses, radius, minimum, margin, variance=1.):
+def same_profile(views, body, a, b, variance):
+    """两解互换位姿，保留每边全部原始身份，比较非线性同一似然的损失增量。
+
+    使用六自由度局部似然比的 99% 参考分位。它只识别在本模型下无法区分的模式，
+    不作为姿态准确概率。每一侧都须可观、正深度，并分别符合代价范围。
+    """
+    from scipy.stats import chi2
+    limit = variance*chi2.ppf(.99, 6)
+    for primary, other in ((a,b),(b,a)):
+        model = RigidBundle(views.T, views.P, primary['obs'][None], scale=np.sqrt(variance))
+        value, _, _, J, _ = model.terms(body, primary['pose'][None], True)
+        if np.linalg.matrix_rank(J.reshape(-1, 6)) < 6:
+            return False
+        swapped = model.terms(body, other['pose'][None])
+        if not np.isfinite(swapped) or swapped-value > limit:
+            return False
+    return True
+
+
+def solve_hypotheses(views, body, hypotheses, radius, minimum, margin, variance=1., profile=False):
     """观测代价决定候选优先级，等价身份合并，代价接近而身份不同则明确拒绝。"""
     if minimum < 3 or margin < 0 or radius <= 0:
         raise ValueError('身份数、代价间隔或观测半径设置错误')
@@ -129,11 +148,12 @@ def solve_hypotheses(views, body, hypotheses, radius, minimum, margin, variance=
     best, *others = sorted(found, key=lambda f:f['score'])
     gap = np.inf
     ambiguous = np.zeros_like(best['ids'], bool)
+    equivalent = same_profile if profile else same_pose
     for alt in others:
         gap = alt['score']-best['score']
         if gap > margin:
             break
-        if not same_pose(views, body, best, alt, variance):
+        if not equivalent(views, body, best, alt, variance):
             return dict(status='存在竞争的位姿解', tested=tested, gap=gap)
         # 位姿一致并不表示身份没有分歧。保留获胜解上的全部误差，另列有争议的对应。
         ambiguous |= best['ids'] != alt['ids']

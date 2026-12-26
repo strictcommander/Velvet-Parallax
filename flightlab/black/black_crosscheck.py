@@ -48,6 +48,8 @@ def camera_check(T, P, body, pool, full, held, triple, folder):
     def check(solution, cameras):
         if (not np.array_equal(solution['frames'], frames)
                 or not np.array_equal(solution['cameras'], cameras)
+                or not np.array_equal(solution['T'], T)
+                or not np.array_equal(solution['P'], P)
                 or not np.array_equal(solution['body'], body)
                 or solution['ids'].shape != shape):
             raise ValueError('留机验证的时段、相机、身份或冻结模型不一致')
