@@ -15,7 +15,8 @@ def load_features(folder):
 
 
 def reliable(a):
-    return (a[:, 11] <= .105) & (a[:, 12] <= 1.3) & (a[:, 6] >= 14) & (a[:, 10] >= .90)
+    return ((a[:, 11] <= .105) & (a[:, 12] <= np.minimum(2.5, .05*a[:, 6])) &
+            (a[:, 6] >= 14) & (a[:, 10] >= .90))
 
 
 def segments(a):
@@ -32,10 +33,18 @@ def segments(a):
             if t-1 in groups:
                 before = np.array(groups[t-1])
                 one, two = a[before], a[current]
-                dist = cdist(one[:, 3:5], two[:, 3:5])
+                # 匀速模型只作为相邻检测的匹配代价，不用它提供位置或填补缺帧。
+                expected = one[:, 3:5].copy()
+                std = np.full(len(one), 65.)
+                for i, k in enumerate(before):
+                    chain = traces[prev[k]]
+                    if len(chain) >= 2:
+                        expected[i] += a[k, 3:5]-a[chain[-2], 3:5]
+                        std[i] = 16.
+                dist = cdist(expected, two[:, 3:5])
                 diam = cdist(np.log(one[:, 6:7]), np.log(two[:, 6:7]))
                 ratio = cdist(np.log(one[:, 5:6]), np.log(two[:, 5:6]))
-                cost = (dist/45)**2 + (diam/.27)**2 + (ratio/.60)**2
+                cost = (dist/std[:,None])**2 + (diam/.17)**2 + (ratio/.50)**2
                 for i, j in enumerate(cost.argmin(axis=1)):
                     if i == cost[:, j].argmin() and cost[i, j] <= 9:
                         mapping[current[j]] = prev[before[i]]

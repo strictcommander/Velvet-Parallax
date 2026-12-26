@@ -121,7 +121,7 @@ def add_delta(s, delta, base):
 
 
 def bundle(s, d, active=(0, 3, 4), rig=True, structure=True, pose=True, scale=2.,
-           steps=60, method="cauchy", verbose=False):
+           steps=60, method="cauchy", verbose=False, tol=1.e-10, require_convergence=False):
     """按二维残差范数采用稳健损失。所有输入观测都有残差记录。"""
     base, n, (row, jj, col) = step_index(s, d, active, rig, structure, pose)
     nobs = len(d.uv)
@@ -166,6 +166,8 @@ def bundle(s, d, active=(0, 3, 4), rig=True, structure=True, pose=True, scale=2.
             lm *= 6
         else:
             raise RuntimeError("束调整步长搜索失败")
-        if cost-next_cost < 1.e-10*max(cost, 1.):
-            break
+        if cost-next_cost < tol*max(cost, 1.):
+            return s, history
+    if require_convergence:
+        raise RuntimeError("束调整达到最大步数，未达到相对代价收敛标准")
     return s, history

@@ -18,29 +18,29 @@ grid = (radii[:, None, None] * unit[None]).transpose(1, 0, 2).reshape(2, -1)
 
 
 def find_islands(a):
-    small = cv.resize(a, None, fx=.5, fy=.5, interpolation=cv.INTER_AREA)
-    small = cv.GaussianBlur(small, (3, 3), .65)
+    smooth = cv.GaussianBlur(a, (5, 5), 1.15)
+    height, width = a.shape
     seeds = []
-    for z in (36, 58, 88, 122, 164, 208):
-        b = cv.threshold(small, z, 255, cv.THRESH_BINARY)[1]
+    for z in (19, 28, 40, 55, 72, 93, 122, 164, 208):
+        b = cv.threshold(smooth, z, 255, cv.THRESH_BINARY)[1]
         cs, tree = cv.findContours(b, cv.RETR_CCOMP, cv.CHAIN_APPROX_SIMPLE)
         if tree is None:
             continue
         for i in np.flatnonzero(tree[0, :, 3] == -1):
             k = cs[i]
-            if not 5 <= len(k) <= 240:
+            if not 5 <= len(k) <= 480:
                 continue
             x, y, w, h = cv.boundingRect(k)
-            if min(w, h) < 3 or not 7 <= max(w, h) <= 60 or x*y == 0:
+            if min(w, h) < 3 or not 13 <= max(w, h) <= 120 or x*y == 0 or x+w==width or y+h==height:
                 continue
             area = cv.contourArea(k)
-            if area < 12 or area < .72 * cv.contourArea(cv.convexHull(k)):
+            if area < 28 or area < .72 * cv.contourArea(cv.convexHull(k)):
                 continue
             (u, v), (mi, ma), deg = cv.fitEllipse(k)
-            if not (mi > 1.3 and 6.0 < ma < 60 and mi / ma > .075 and
+            if not (mi > 2. and 12.0 < ma < 120 and mi / ma > .06 and
                     .67 < area / (.25 * np.pi * mi * ma) < 1.22):
                 continue
-            seeds.append([2*u+.5, 2*v+.5, 2*(mi+1), 2*(ma+1), deg, z])
+            seeds.append([u, v, mi+1, ma+1, deg, z])
     if not seeds:
         return np.empty((0, 11))
     s = np.array(seeds)
@@ -56,7 +56,7 @@ def find_islands(a):
     surround = np.mean(outer > (black + .38*(white-black))[:, None], axis=1)
     bright = np.mean(outer, axis=1)
     score = (white-black)*ring*surround
-    available = (white-black > 19) & (ring >= .60) & (surround >= .28) & (bright-black > 15)
+    available = (white-black > 17) & (ring >= .55) & (surround >= .23) & (bright-black > 14)
     selected = []
     for i in np.argsort(-score):
         if not available[i]:
