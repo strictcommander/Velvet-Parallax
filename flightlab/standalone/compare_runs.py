@@ -4,7 +4,7 @@ from datetime import datetime
 import argparse
 import json
 import numpy as np
-from catalogue import PLANS
+from catalogue import PLANS, PILOTS
 from launch import WORK, ZONE
 from reconstruction import summarize, table, save, now
 
@@ -21,6 +21,11 @@ def read(folder, labels, segment=None):
     status = json.loads((jobroot/'status.json').read_text(encoding='utf8'))
     if cfg.get('check') or status.get('version') != version:
         raise ValueError('独立任务版本或模式不符')
+    if cfg.get('trial') or status.get('trial'):
+        if (version!='v6' or cfg.get('trial') is not True or status.get('trial') is not True
+                or status.get('model_name')!=cfg.get('model_name') or cfg.get('model_name') not in PILOTS
+                or cfg.get('release') or status.get('mode')!='试跑'):
+            raise ValueError('试跑记录与模型来源不一致')
     if 'stage' in status:
         finished = status['stage'] == 'complete'
     else:
@@ -49,10 +54,14 @@ def read(folder, labels, segment=None):
             arrays[key] = arrays[key][use]
     count = int(np.isfinite(obs).all(-1).sum())
     method = version + ('/'+path.name if path != jobroot else '')
+    if cfg.get('trial'):
+        method += '/试跑/'+cfg['model_name']
     result = dict(method=method, path=str(path), slots=int(err.size),
                   observed=count, missing=int(err.size-count), xyz=int(np.isfinite(xyz).all(-1).sum()),
                   reprojection_px=summarize(err))
     definition = cfg['plan']['criteria']
+    if cfg.get('trial'):
+        definition = 'v6 原程序试跑，不作为正式验收'
     if version == 'v7.3':
         definition = '模型预测引导的光度定位，未独立验证物理身份'
     condition = (cfg['input'], definition)

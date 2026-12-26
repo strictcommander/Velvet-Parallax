@@ -16,23 +16,27 @@ WORK = LAB/'work'/'black11'/'speed'/'standalone'
 SOURCE = LAB/'standalone'
 VENDOR = BASE/'单点跟踪'/'预训练对比_20261217'
 PYTHON = BASE/'MoSE3'/'.venv'/'bin'/'python'
-BLACK = BASE/'v11_独立黑点'
-PLANS = dict(PLANS, v11=replace(PLANS['v11'], source=str((BLACK/'programs'/'core'/'black_run.py').relative_to(BASE))))
+BLACK = {name: BASE/(name+'_独立黑点') for name in ('v11', 'v11.1')}
+PLANS = dict(PLANS)
+for version, package in BLACK.items():
+    PLANS[version] = replace(PLANS['v11'], name=version,
+                             source=str((package/'programs'/'core'/'black_run.py').relative_to(BASE)))
 
 
-def black_entry():
-    """校验实体包清单，隔离环境只挂载本版的核心依赖。"""
-    files = BLACK/'programs'/'core'
-    entry = BLACK/'programs'/'run.py'
-    manifest = BLACK/'configs'/'version.json'
+def black_entry(version):
+    """校验所选版本的实体清单，只挂载该包的核心程序。"""
+    package = BLACK[version]
+    files = package/'programs'/'core'
+    entry = package/'programs'/'run.py'
+    manifest = package/'configs'/'version.json'
     for path in (files, entry, manifest):
         if path.resolve(strict=True) != path:
-            raise ValueError('v11 需要独立的实体程序与配置')
+            raise ValueError('该版本需要独立的实体程序与配置')
     spec = json.loads(manifest.read_text(encoding='utf-8'))
     actual = sorted(p.name for p in files.iterdir())
-    if (spec['name'] != 'v11' or spec['files'] != actual or 'black_run.py' not in actual
+    if (spec['name'] != version or spec['files'] != actual or 'black_run.py' not in actual
             or any(p.is_symlink() or not p.is_file() for p in files.iterdir())):
-        raise ValueError('v11 程序和清单不一致')
+        raise ValueError('版本程序和清单不一致')
     return entry, files
 
 
@@ -95,7 +99,7 @@ class Sandbox:
         self.attach(BASE/'MoSE3'/'.venv')
         if plan.family == 'black':
             # 项目树已被空目录遮蔽，沿用程序内部的虚拟路径，不读取共享算法目录。
-            _, files = black_entry()
+            _, files = black_entry(plan.name)
             self.attach(files, LAB/'black')
             for name in ('scipy', 'pycolmap'):
                 metadata, = (LAB/'lib').glob(name+'-*.dist-info')
@@ -135,17 +139,33 @@ class Sandbox:
                 for fname in ('config.json', 'model.safetensors'):
                     self.attach(BASE/MOSE/fname)
             elif weight == 'v6/models/<validated>':
-                if not a.release or a.release in PILOTS or Path(a.release).name != a.release:
-                    raise ValueError('v6 必须用 --release 指定正式模型，禁止将三个试跑模型当作正式版')
-                folder = BASE/'v6'/'models'/a.release
-                if folder.resolve(strict=True).parent != (BASE/'v6'/'models').resolve(strict=True):
+                model = a.trial or a.release
+                trial = bool(a.trial)
+                if (not model or Path(model).name != model or model in ('.', '..')
+                        or (model in PILOTS) != trial or bool(a.release) == trial):
+                    raise ValueError('正式模型和明确标记的试跑模型必须分开指定')
+                folder = BASE/'v6'/'models'/model
+                if folder.resolve(strict=True) != folder:
                     raise ValueError('v6 模型目录越界')
-                meta = json.loads((folder/'model.json').read_text(encoding='utf-8'))
-                file = (folder/meta['weights']).resolve(strict=True)
-                if meta['status'] != 'validated' or file.parent != folder.resolve() or file.suffix != '.pt':
-                    raise ValueError('v6 正式模型未通过原有验收条件')
-                self.attach(folder/'model.json')
-                self.attach(file, folder/file.name)
+                spec = folder/'model.json'
+                if spec.resolve(strict=True) != spec:
+                    raise ValueError('模型说明不允许链接到其他目录')
+                meta = json.loads(spec.read_text(encoding='utf-8'))
+                file = folder/meta['weights']
+                required = 'pilot_evaluated' if trial else 'validated'
+                if (meta['status'] != required or meta.get('label_source') != 'independent_reviewed_originals'
+                        or meta.get('identity_order') != list(plan.identities)
+                        or file.resolve(strict=True) != file or file.parent != folder
+                        or file.suffix != '.pt' or not file.is_file()):
+                    raise ValueError('v6 模型来源、正式资格或身份顺序不符合所选模式')
+                self.attach(spec)
+                self.attach(file)
+                if trial:
+                    # 原程序只检查模型随附的试跑资格记录是否存在，不读取旧评测数值。
+                    proof = folder/'evaluation.json'
+                    if not proof.is_file() or proof.resolve() != proof:
+                        raise ValueError('试跑模型缺少自身的独立评估记录')
+                    self.attach(proof)
             else:
                 self.attach(BASE/weight)
 
@@ -281,12 +301,14 @@ def main():
     p.add_argument('--package-root', type=Path, help='实体版的第三方软件安装目录')
     p.add_argument('--vision-dir', type=Path, help='实体版 OpenCV 安装目录')
     p.add_argument('--output', type=Path, help='v7 至 v10.2 指输出父目录，其余版本指本次新目录')
-    p.add_argument('--regions', type=Path, help='v11 独立标定的固定场景区域')
+    p.add_argument('--regions', type=Path, help='黑点独立标定的固定场景区域')
     p.add_argument('--reference-camera', help='v11 采用原始独立机位参考系时指定该机位，不能混用孔格重标参数')
     p.add_argument('--first', type=int, default=135)
     p.add_argument('--last', type=int, default=870)
     p.add_argument('--workers', type=int, default=6)
-    p.add_argument('--release')
+    model = p.add_mutually_exclusive_group()
+    model.add_argument('--release', help='v6 已验证正式模型目录名')
+    model.add_argument('--trial', choices=PILOTS, help='v6 按原程序试跑，结果不计作正式版')
     p.add_argument('--cameras', nargs='+', default=[])
     p.add_argument('--manual', action='store_true', help='只用本次原图交互选点，禁止读入历史查询文件')
     a = p.parse_args()
@@ -294,17 +316,26 @@ def main():
         print(json.dumps([plan.record() for plan in PLANS.values()], ensure_ascii=False, indent=2))
         return
     plan = PLANS[a.version]
+    if a.version == 'v6':
+        if not (a.release or a.trial) or a.release in PILOTS:
+            p.error('v6 必须明确指定正式 --release 或试跑 --trial，二者不能替代')
+        if a.output and any(part.startswith('frame_') and '_v' in part for part in a.output.parts):
+            p.error('v6 隔离审计拒绝历史结果样式的外层路径')
+        if a.trial and a.output and '试跑' not in a.output.name:
+            p.error('v6 试跑的自定义输出目录名须含“试跑”')
+    elif a.trial or a.release:
+        p.error('仅 v6 使用 --release 或 --trial')
     if a.current_cameras and (plan.family not in ('mose','scan') or a.camera_source or a.landmarks):
         p.error('现场独立相机 JSON 只用于 v1/v2 多机扩展，不能混用 A306 与固定孔格配置')
     if a.reference_camera and plan.family != 'black':
-        p.error('参考相机选项只供 v11 独立入口')
+        p.error('参考相机选项只供 黑点独立入口')
     if a.version in PACKAGES:
         os.execv(sys.executable, packaged(plan, a))
     if plan.family == 'black' and a.check:
-        entry, _ = black_entry()
+        entry, _ = black_entry(plan.name)
         target = a.output or WORK
         if target.resolve() != target.absolute() or not target.resolve().is_relative_to(LAB/'work'/'black11'):
-            p.error('v11 检查目录必须在本次工作区内')
+            p.error('黑点版检查目录必须在本次工作区内')
         target.mkdir(parents=True, exist_ok=True)
         cmd = [sys.executable, '-Bu', entry, '--workspace', BASE, '--software', LAB/'lib',
                '--output-root', target, '--check']
@@ -332,7 +363,7 @@ def main():
     if plan.family != 'black' and not a.current_cameras and (not a.landmarks or a.landmarks.suffix.lower() != '.json'):
         p.error('历史四机须提供 --landmarks 以当前原图重新求外参')
     if a.regions and (plan.family != 'black' or a.regions.suffix.lower() != '.json'):
-        p.error('固定场景区域仅适用于 v11 独立 JSON')
+        p.error('固定场景区域仅适用于 黑点独立 JSON')
     if a.manual and not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
         p.error('本次原图点击需要可用的图形会话')
     if a.manual and not plan.queries:
@@ -345,15 +376,20 @@ def main():
         p.error('多机入口需要不同相机的目录名，旧版专有求解器仅支持原四机')
     if plan.family == 'black':
         if not a.cameras:
-            p.error('v11 至少需要两台相机')
+            p.error('黑点版至少需要两台相机')
         if a.reference_camera:
             if a.regions or a.landmarks or a.reference_camera not in a.cameras:
                 p.error('参考机位必须来自本次机位清单，不能混用场地手标配置')
         elif not a.regions or not a.landmarks or a.landmarks.suffix.lower() != '.json':
-            p.error('v11 需同时指定 --landmarks 和 --regions，或改用 --reference-camera')
+            p.error('黑点版需同时指定 --landmarks 和 --regions，或改用 --reference-camera')
     stamp = datetime.now(ZONE).strftime('%Y%m%d_%H%M%S_%f')
     name = f'frame_{a.first:06d}-frame_{a.last:06d}'
-    output = a.output or WORK/f'{plan.name}_独立重建'/'results'/f'{name}_{plan.name}_独立重建_{stamp}'
+    if plan.name == 'v6':
+        # 执行目录先写时间戳，避免与原程序禁止读取的既有结果目录同名。
+        tag = f'v6_试跑_{a.trial}' if a.trial else 'v6_独立重建'
+        output = a.output or WORK/tag/'results'/f'{stamp}_{name}_{tag}'
+    else:
+        output = a.output or WORK/f'{plan.name}_独立重建'/'results'/f'{name}_{plan.name}_独立重建_{stamp}'
     output = output.resolve()
     scope = (LAB/'work'/'black11').resolve() if plan.family == 'black' else WORK.resolve()
     if not output.is_relative_to(scope) or output == scope:
@@ -362,6 +398,9 @@ def main():
     print(output, flush=True)
     started = time.perf_counter()
     status = dict(version=a.version, started=now(), stage='starting')
+    if plan.name == 'v6':
+        status.update(model_name=a.trial or a.release,
+                      mode='试跑' if a.trial else '正式', trial=bool(a.trial))
     try:
         box = Sandbox(output)
         cmd, count = command(plan, a, output, box)
@@ -372,6 +411,12 @@ def main():
                    current_cameras=str(a.current_cameras.resolve()) if a.current_cameras else None,
                    reference_camera=a.reference_camera,
                    manual=a.manual, cameras=a.cameras, regions=str(a.regions.resolve()) if a.regions else None, started=status['started'])
+        if plan.name == 'v6':
+            job.update(trial=bool(a.trial), model_name=a.trial or a.release)
+            if a.trial:
+                job['plan']['excluded_from_release'] = job['plan'].pop('excluded_pilots')
+                job['plan'].update(required_status='pilot_evaluated', verification='仅试跑，未验收为正式版',
+                                   weights=[f'v6/models/{a.trial}'])
         save(output/'invocation.json', job)
         before = disk()
         code = subprocess.run(cmd).returncode

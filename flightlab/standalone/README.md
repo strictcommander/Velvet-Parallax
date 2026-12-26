@@ -19,9 +19,11 @@ python -B flightlab/standalone/launch.py v2 \
 | v4、v4.1、v4.2、v5 | 使用本版跟踪程序及指定的软件库。运行中产生的缓存只在当次可见 |
 | v6 | 用 `--release` 指定通过独立四点验证的正式模型。缺少合格模型时立即停止，试跑模型不能代替 |
 | v7 至 v10.2 | 直接运行各自实体目录的 programs/run.py。服务器分离环境需显式传入 `--python`，也可指定 `--vision-dir` 和 `--package-root`。具体原图和模型要求见各版说明 |
-| v11 | 只转交纯黑点专用入口，历史算法、姿态、跟踪目录和候选都不挂入该进程 |
+| v11 和 v11.1 | 分别转交各自的纯黑点专用入口，历史算法、姿态、跟踪目录和候选都不挂入该进程 |
 
-## v11 专用入口
+## v11 与 v11.1 专用入口
+
+使用 v11.1 时将命令中的版本名替换为 `v11.1`，程序只挂载所选版本的核心源码。每个版本从自己的空目录读原图并重建。
 
 ```bash
 python -B flightlab/standalone/launch.py v11 --input input --cameras A B C D \
@@ -56,3 +58,15 @@ python -B flightlab/standalone/compare_runs.py <本次路径一> <本次路径�
 ```
 
 该例只比较共同覆盖的连续区间。全段比较时省略 `--segment`。逐段数量、当前与最佳比例、95% 数量要求、可交会点数和像素偏差会单独输出。原图自动查询的网络预测需与已核实的物理点分组统计。
+
+## v6 单独试跑
+
+本机共享调度须使用 GPU 空闲队列。正式识别必须用 `--release` 选择通过四点验证的模型。原版提供的三个试验模型须显式选 `--trial`，只按原版试跑条件运行。两种模式互斥。试跑不能作为正式识别验收。
+
+```bash
+python -B flightlab/standalone/launch.py v6 --trial pilot_evaluated_20261125 \
+  --camera-source Calibration/independent/cameras_raw4096.json \
+  --landmarks Calibration/independent/station_landmarks.json
+```
+
+其他两个模型名是 `pilot_precise_evaluated_20261125` 和 `pilot_regression_evaluated_20261125`。模型输入限定为所选模型的配置和权重。原版还要求配套的试跑评估文件存在，不使用其中的评测数值。模型顺序、身份及图像来源按原程序检查。每次试跑使用带“试跑”字样的新目录，保留原始逐帧缺失标记，按该次识别输出单独交会。

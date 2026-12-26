@@ -44,6 +44,8 @@ def image(cam, frame):
 def invoke(plan, job, frames):
     ver = BASE/plan.name
     name = f'frame_{frames[0]:06d}-frame_{frames[-1]:06d}_{plan.name}_独立重建'
+    if plan.name == 'v6' and job['trial']:
+        name += '_试跑_'+job['model_name']
     folder = ver/'tmp'/name
     args = ['--input-root', job['input'], '--workers', str(job['workers'])]
     if plan.name in ('v2.1', 'v3', 'v3.1'):
@@ -52,8 +54,10 @@ def invoke(plan, job, frames):
         folder = ver/'results'/name
         args += ['--run-dir', str(folder)]
     elif plan.name == 'v6':
-        args = ['--inputs', job['input'], '--model', str(ver/'models'/job['release']),
+        args = ['--inputs', job['input'], '--model', str(ver/'models'/job['model_name']),
                 '--run', name, '--first', str(frames[0]), '--last', str(frames[-1])]
+        if job['trial']:
+            args.append('--trial')
     else:
         raise ValueError('非原生入口')
     if folder.exists():
@@ -73,15 +77,33 @@ def invoke(plan, job, frames):
             yield from records
 
 
-def scan(frames):
+def prepare_scan():
+    """v2 每张图独立判断，无跨帧缓存。每个进程只加载本版检测器。"""
+    cv2.setNumThreads(1)
     sys.path.insert(0, str(BASE/'v2'/'programs'))
+
+
+def scan_image(pair):
     from marker_detector import detect_markers, identify_aircraft
-    for f in frames:
-        for cam in AIR:
-            gray = image(cam, f)
-            found = identify_aircraft(detect_markers(gray), gray)
-            x, y = found['right_point_top'] if found['ok'] else (None, None)
-            yield dict(frame=f, camera=cam, identified=found['ok'], reason=found['reason'], x_top=x, y_top=y)
+    f, cam = pair
+    gray = image(cam, f)
+    found = identify_aircraft(detect_markers(gray), gray)
+    x, y = found['right_point_top'] if found['ok'] else (None, None)
+    return dict(frame=f, camera=cam, identified=found['ok'], reason=found['reason'], x_top=x, y_top=y)
+
+
+def scan(frames, workers):
+    """后台按图计算，输出仍按原时刻和相机顺序排列。"""
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+    pairs = ((f, cam) for f in frames for cam in AIR)
+    count = min(workers, len(os.sched_getaffinity(0)), len(frames)*len(AIR))
+    if count == 1:
+        prepare_scan()
+        yield from map(scan_image, pairs)
+    else:
+        with ProcessPoolExecutor(count, mp_context=get_context('spawn'), initializer=prepare_scan) as pool:
+            yield from pool.map(scan_image, pairs)
 
 
 def unpack(rows, frames, ids):
@@ -121,7 +143,7 @@ def execute(out):
         raise ValueError('四机标定与原图分辨率不一致')
     stamps = clock(Path(job['input']), frames)
     if plan.family in ('scan', 'native'):
-        rows = scan(frames) if plan.family == 'scan' else invoke(plan, job, frames)
+        rows = scan(frames, job['workers']) if plan.family == 'scan' else invoke(plan, job, frames)
         obs, reason = unpack(rows, frames, plan.identities)
         return export(out, calib, list(frames), stamps, plan.identities, obs, reason)
     if plan.family == 'mose':
