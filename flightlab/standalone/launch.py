@@ -16,7 +16,10 @@ WORK = LAB/'work'/'black11'/'speed'/'standalone'
 SOURCE = LAB/'standalone'
 VENDOR = BASE/'单点跟踪'/'预训练对比_20261217'
 PYTHON = BASE/'MoSE3'/'.venv'/'bin'/'python'
-BLACK = {name: BASE/(name+'_独立黑点') for name in ('v11', 'v11.1')}
+WHITE = BASE/'WhiteMarkerDetection'
+# 旧重放接口保留原实验编号，固定映射到新实体目录，避免与白点 v11 混用。
+BLACK = {'v11': BASE/'BlackMarkerDetection'/'v1',
+         'v11.1': BASE/'BlackMarkerDetection'/'v1.1'}
 PLANS = dict(PLANS)
 for version, package in BLACK.items():
     PLANS[version] = replace(PLANS['v11'], name=version,
@@ -125,18 +128,19 @@ class Sandbox:
             stage = self.native_stage()
             ver = BASE/plan.name
             self.attach(stage, ver, writable=True)
-            self.code(ver/'programs')
+            package = WHITE/plan.name
+            self.code(package/'programs', ver/'programs')
             if plan.name == 'v6':
                 for lib in ('packages','opencv'):
-                    self.attach(ver/'runtime_dependencies'/lib)
-                self.attach(ver/'configs'/'default.json')
+                    self.attach(package/'runtime_dependencies'/lib, ver/'runtime_dependencies'/lib)
+                self.attach(package/'configs'/'default.json', ver/'configs'/'default.json')
             else:
                 # 老版复用安装好的第三方软件。仅映射库及其动态链接文件，不挂入整个旧版本。
                 for lib in ('scipy', 'scipy.libs'):
-                    self.attach(ver/'dependencies'/lib)
-                if (ver/'runtime_dependencies').is_dir():
+                    self.attach(package/'dependencies'/lib, ver/'dependencies'/lib)
+                if (package/'runtime_dependencies').is_dir():
                     for lib in ('cv2', 'opencv_python.libs'):
-                        self.attach(ver/'runtime_dependencies'/lib)
+                        self.attach(package/'runtime_dependencies'/lib, ver/'runtime_dependencies'/lib)
 
     def weights(self, plan, a):
         for weight in plan.weights:
@@ -150,7 +154,8 @@ class Sandbox:
                 if (not model or Path(model).name != model or model in ('.', '..')
                         or (model in PILOTS) != trial or bool(a.release) == trial):
                     raise ValueError('正式模型和明确标记的试跑模型必须分开指定')
-                folder = BASE/'v6'/'models'/model
+                folder = WHITE/'v6'/'models'/model
+                virtual = BASE/'v6'/'models'/model
                 if folder.resolve(strict=True) != folder:
                     raise ValueError('v6 模型目录越界')
                 spec = folder/'model.json'
@@ -164,14 +169,14 @@ class Sandbox:
                         or file.resolve(strict=True) != file or file.parent != folder
                         or file.suffix != '.pt' or not file.is_file()):
                     raise ValueError('v6 模型来源、正式资格或身份顺序不符合所选模式')
-                self.attach(spec)
-                self.attach(file)
+                self.attach(spec, virtual/spec.name)
+                self.attach(file, virtual/file.name)
                 if trial:
                     # 原程序只检查模型随附的试跑资格记录是否存在，不读取旧评测数值。
                     proof = folder/'evaluation.json'
                     if not proof.is_file() or proof.resolve() != proof:
                         raise ValueError('试跑模型缺少自身的独立评估记录')
-                    self.attach(proof)
+                    self.attach(proof, virtual/proof.name)
             else:
                 self.attach(BASE/weight)
 
@@ -270,8 +275,8 @@ def command(plan, a, output, box):
 
 def packaged(plan, args):
     """在本版本实体程序中准备隔离环境。统一入口不导入其代码和历史输出。"""
-    entry = BASE/plan.source
-    if entry.resolve(strict=True) != entry or entry.parent.parent != BASE/PACKAGES[plan.name]:
+    entry = WHITE/plan.source
+    if entry.resolve(strict=True) != entry or entry.parent.parent != WHITE/PACKAGES[plan.name]:
         raise ValueError('实体版目录不独立')
     if not args.python or args.python.resolve(strict=True).is_relative_to(BASE):
         raise ValueError('实体版需用 --python 显式指定项目外的跟踪器解释器')
