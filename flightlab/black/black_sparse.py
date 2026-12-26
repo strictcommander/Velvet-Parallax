@@ -3,6 +3,7 @@ import numpy as np
 from black_affine import AffineIndex
 from black_chains import isolated
 from black_metric import StereoIndex
+from black_rank import evaluate as score_views
 from black_motion import same_pose, same_profile
 from black_replay import run_section
 from black_data import blocks
@@ -33,7 +34,7 @@ class SparseReference:
         if len(cameras) >= 2:
             H, meta = self.index.search(views, self.pixel, self.length)
             if len(H):
-                bound = views.lower_bound(self.body, H, policy.radius)
+                bound = score_views(views, self.body, H, policy.radius)
                 order = np.argsort(bound, kind='stable')
                 for j in order[:self.candidates]:
                     if np.isfinite(bound[j]):

@@ -117,6 +117,16 @@ def export(source, folder, *, scope, definition, unit, metric, timebase, input_r
                         reason=reasons[i], xyz=[[k,*xyz[k]] for k in np.flatnonzero(tri)],
                         uv=[[[k,*u[c,k],float(np.round(traced[i,c,k],4)),int(ambiguous[i,c,k]),
                              int(source_ids[i,c,k])] for k in np.flatnonzero(seen[c])] for c in range(len(CAMERAS))]))
+    # 单机一行，点列表只含实测。空列表表示该时刻未获身份，完整缺失表仍在各机像素文件。
+    with (folder/'评测观测.jsonl').open('x', encoding='utf-8') as fp:
+        for i, f in enumerate(frames):
+            for c, cam in enumerate(CAMERAS):
+                points = [dict(point_id=keys[k], x=float(obs[i,c,k,0]), y=float(obs[i,c,k,1]),
+                               raw_id=int(source_ids[i,c,k]), disputed=bool(ambiguous[i,c,k]))
+                          for k in np.flatnonzero(source_ids[i,c]>=0)]
+                item = dict(camera_id=cam,frame_id=int(f),timestamp_ns=int(ticks[int(f)-135,c]),
+                            holdout=bool(holdout(f)), points=points)
+                fp.write(json.dumps(item,ensure_ascii=False,allow_nan=False,separators=(',',':'))+'\n')
     with output(folder, '黑点三维构型.csv', '身份,结构x,结构y,结构z') as model_file:
         for name, p in zip(keys, body):
             model_file([name, *p])

@@ -28,6 +28,8 @@ def single(root, task, operation, *args, **kw):
 def build(root, opt):
     """阶段内部的建图和校准不打开留出观测文件。"""
     from black_train import prepare
+    from black_rank import build as build_ranking
+    build_ranking(root/'投影库')
     from black_pool import Pool
     from black_replay import Policy
     from black_data import report

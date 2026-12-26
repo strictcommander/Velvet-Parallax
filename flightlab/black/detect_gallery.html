@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>飞机黑点原片核对 v11</title>
+<style>
+:root{--ink:#17354a;--dim:#4c697a;--paper:#f1f6f8;--wire:#c7d8df;--teal:#036d6e;--orange:#ab4c28;--purple:#833790}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1600px;margin:auto;padding:0 clamp(12px,2.4vw,42px) 24px}
+header,.controls,.line,.legend,figcaption,.filters{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header,figcaption{justify-content:space-between}
+header{padding:17px 0 14px}
+h1,p,figure{margin:0}
+h1{font-size:clamp(21px,2vw,28px);font-weight:650;line-height:1.25}
+h1 b{color:var(--teal);font-size:17px;padding-left:8px}
+small,.tip,footer{font-size:13px;color:var(--dim)}
+#frame{font:26px Bahnschrift,"Segoe UI",sans-serif;margin:0 6px}
+#state{font-weight:600;color:var(--teal)}
+.panel,figure{background:white;border:1px solid var(--wire);box-shadow:0 6px 22px #153f570c}
+.controls,.legend{padding:10px 14px}
+.controls{justify-content:space-between}
+.legend{border-top:1px solid var(--wire);font-size:13px;color:var(--dim);gap:14px}
+.filters{gap:8px}
+button,select,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--teal)}
+select,button{border:1px solid #a8c0ca;background:white;border-radius:5px;padding:5px 9px;font-size:14px;min-height:32px}
+button:hover,select:hover{background:#e8f2f5}
+button:focus-visible,select:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #e88851;outline-offset:2px}
+button:disabled{opacity:.45;cursor:default}
+#mode{font-weight:600;color:var(--teal)}
+#track{max-width:152px}
+label{display:inline-flex;align-items:center;gap:4px}
+input{margin:0}
+.symbol{display:inline-block;text-align:center;font:bold 16px Arial;margin-right:4px}
+.teal{color:var(--teal)}.amber{color:var(--orange)}.violet{color:var(--purple)}
+details{border-top:1px solid var(--wire);padding:8px 14px;font-size:13px}
+summary{cursor:pointer;color:var(--teal)}
+#peaks{display:flex;flex-wrap:wrap;gap:6px;padding-top:9px}
+#peaks button{font-size:13px}
+#notice{margin:9px 1px;min-height:1.5em;overflow-wrap:anywhere}
+#grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+figure{padding:8px 10px 10px;min-width:0}
+figcaption{font-size:14px;font-weight:650;padding-bottom:6px}
+figcaption span{font-size:13px;color:var(--teal);font-weight:500}
+.card{display:grid;grid-template-columns:minmax(0,1fr) 176px;gap:10px;align-items:start}
+canvas{display:block}
+.field{width:100%;aspect-ratio:4096/3000;background:#e0eaee;cursor:crosshair}
+aside{min-width:0;padding-left:4px}
+.crop{width:164px;height:164px;background:#eaf1f4;image-rendering:pixelated;margin:auto}
+.readout{font-size:12px;margin-top:4px;overflow-wrap:anywhere;line-height:1.6}
+.readout strong{font-size:14px}
+.readout b{font-weight:600}
+.empty{color:var(--dim)}
+footer{margin-top:14px}
+#failure{padding:10px;color:#a31f22;background:white}
+@media(max-width:1180px){#grid{grid-template-columns:1fr}figure{padding:10px 12px}.card{grid-template-columns:minmax(0,1fr) 215px}aside{padding:0 8px}.readout{font-size:14px}}
+@media(max-width:610px){.card{display:block}aside{display:grid;grid-template-columns:164px minmax(0,1fr);gap:8px;margin-top:8px;padding:0}.readout{font-size:12px;margin:0}.controls,.legend,.line,.filters{gap:7px}.controls,.legend,details{padding:8px 9px}.legend{font-size:12px}select,button{padding:4px 6px}#track{max-width:134px}figcaption{gap:5px}.tip{font-size:12px}}
+@media(max-width:355px){aside{display:block}.readout{margin-top:6px}}
+</style>
+</head>
+<body>
+<main>
+<header><div><h1>飞机黑点原片核对<b>v11</b></h1><p class="tip" id="scope"></p></div>
+<div><small>第</small><span id="frame"></span><small>帧</small>　<span id="state"></span></div></header>
+<section class="panel" aria-label="抽样与显示设置">
+<div class="controls">
+<div class="line"><button id="prev" aria-label="上一个抽样帧">上一组</button>
+<select id="seek" aria-label="选择抽样帧"></select><button id="next" aria-label="下一个抽样帧">下一组</button>
+<select id="mode" aria-label="选择实测与投影来源"><option value="0">全机实测 · 全机刚体</option><option value="1">单机实测 · 其余机交会</option><option value="2">单机实测 · 其余机刚体</option></select></div>
+<div class="line"><label>黑点 <select id="track" aria-label="选中同一身份"></select></label>
+<button id="disputes">下一处争议</button><label>裁片 <select id="zoom"><option value="1">1 倍</option><option value="4" selected>4 倍</option><option value="8">8 倍</option></select></label></div>
+</div>
+<div class="legend"><div class="filters">
+<label><input type="checkbox" id="marks" checked><span class="teal"><b class="symbol">○</b>实测</span></label>
+<label><input type="checkbox" id="labels">全部编号</label>
+<label><input type="checkbox" id="flags" checked><span class="violet"><b class="symbol">◇</b>争议</span></label>
+<label><input type="checkbox" id="predict" checked><span class="amber"><b class="symbol">＋</b>选中投影</span></label>
+<label><input type="checkbox" id="clean">隐藏裁片标记</label></div>
+<span>点击实测圆圈联动各机。裁片按原始像素放大，坐标从左上角像素中心起算。</span></div>
+<details><summary>各机独立留机误差最大时刻 · 点击定位</summary><div id="peaks"></div>
+<p class="tip">交会和刚体投影各取最大误差的一次，若并列则取最早帧的首个编号。单机身份单独求解，其他相机负责预测。</p></details>
+</section>
+<p id="notice" class="tip" role="status"></p>
+<p id="failure" role="alert" hidden></p>
+<section id="grid" aria-label="同一时刻各机实测与局部原像素"></section>
+<footer>
+<p>全景是完整视场的压缩预览。每个实测点附 41 × 41 原始灰度像素的无损裁片。裁片之外的投影保留坐标，不移到边界上。</p>
+<p>争议包括全机解标出的歧义，以及同一个原峰在全机与单机解中对应不同编号。算法分歧不能直接视为真实错配。缺测和未解保持空白。</p>
+</footer>
+</main>
+<script id="records" type="application/json">__RECORDS__</script>
+<script>__PROGRAM__</script>
+</body>
+</html>
