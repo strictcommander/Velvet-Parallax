@@ -1,4 +1,4 @@
-"""v11/v12 预注册采集核验。只读四份 frames.csv，不导入识别、相机或历史参考。"""
+"""v11 预注册采集核验。只读四份 frames.csv，不导入识别、相机或历史参考。"""
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
