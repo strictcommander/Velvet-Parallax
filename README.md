@@ -2,6 +2,8 @@
 
 ## 新版入口
 
+- [v11.7](WhiteMarkerDetection/v11.7/README.md)　独立标定并行求解，轮廓采样和投影导数在本次迭代内复用
+
 - [v11.6](WhiteMarkerDetection/v11.6/README.md)　开发集内联合估计四点形状与观测尺度，分开交付直接交会和条件预测
 
 - [v11.5](WhiteMarkerDetection/v11.5/README.md)　隔离单机后由其他机位预测可辨的四孔形状，同时保留刚体参照与直接交会
