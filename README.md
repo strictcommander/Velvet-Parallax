@@ -2,6 +2,8 @@
 
 ## 新版入口
 
+- [v11.5](WhiteMarkerDetection/v11.5/README.md)　隔离单机后由其他机位预测可辨的四孔形状，同时保留刚体参照与直接交会
+
 - [v11.4](WhiteMarkerDetection/v11.4/README.md)　按整条翼缘的相关误差和独立运动估计作原图联合求解，保留无约束位姿与观测状态
 
 - [v11.3](WhiteMarkerDetection/v11.3/README.md)　按原图学习翼缘表观厚度，分开核验标记姿态和轮廓姿态。
