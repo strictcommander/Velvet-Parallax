@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>四机测量 · 标准测试</title>
+<style>
+:root{color-scheme:dark;--bg:#0c1219;--surface:#141d28;--line:#2a3949;--fg:#ecf3fa;--muted:#a8bacb;--accent:#79dfc2;--warn:#ff9d83}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 "Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1710px;width:96%;margin:0 auto;padding:20px 0 26px}
+header,.bar,.actions,.keys,.scale,.chooser,.toolrow,.foot{display:flex;align-items:center;gap:9px}
+header,.bar,.scale,.foot{justify-content:space-between}
+header{margin-bottom:16px;gap:16px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:23px;font-weight:600;letter-spacing:.03em}h1 small{font-size:14px;color:var(--accent);margin-left:12px;font-weight:500;border-left:1px solid #455669;padding-left:14px}
+h2{font-size:15px;font-weight:600}button,select,input{font:inherit;color:inherit;border-radius:6px;border:1px solid #3b4b5c;background:#1a2532;padding:5px 10px;min-height:32px}button,a,select{cursor:pointer}
+button:hover,select:hover{border-color:#81b0ba;background:#243645}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,select:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{color:#a6e3d6;text-decoration:none}a:hover{text-decoration:underline}
+small,.note,.quiet{font-size:12px;color:var(--muted)}
+nav{display:flex;gap:16px;flex-wrap:wrap;font-size:13px}
+.summary{display:flex;gap:22px;color:var(--muted);font-size:13px}.summary strong{color:var(--fg);font-size:16px;font-weight:600;margin-left:5px}
+.layout{display:grid;grid-template-columns:1.54fr 1fr;gap:16px;align-items:start}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.bar{padding:11px 15px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+#mode{font-size:12px;color:#b6e7ff;letter-spacing:.04em}
+#film{width:100%;aspect-ratio:1536/1126;display:block;background:#090f16}
+#srcNote{color:var(--muted);font-size:12px}
+.slab{padding:12px 15px}
+.actions{gap:6px;flex-wrap:wrap}
+.toolrow{justify-content:space-between;flex-wrap:wrap}
+#play{color:#0a2e29;background:var(--accent);font-weight:600;border-color:transparent;min-width:57px}
+#frame{width:74px;text-align:right;padding:4px}
+#range{width:100%;accent-color:var(--accent);cursor:pointer;height:16px;padding:0;margin:2px 0 0;display:block;min-height:16px}
+#rail{width:100%;height:24px;display:block;margin-top:10px;cursor:crosshair}
+#clock{font:14px/1.4 Consolas,monospace;color:#def2fc}
+.scale{gap:12px;font-size:12px;color:var(--muted);margin-top:4px;flex-wrap:wrap}
+.chooser{flex-wrap:wrap;gap:7px}
+.chooser button{font-size:12px;padding:2px 8px;min-height:26px}
+.chooser .chosen{background:#23443f;border-color:#47907e;color:#a1ffdf}
+.stack{display:grid;gap:14px}
+table{width:100%;border-collapse:collapse;font-size:13px;text-align:right;white-space:nowrap}
+td,th{border-bottom:1px solid var(--line);padding:10px 6px}
+th{font-weight:500;color:#c9d7e5;background:#182430;font-size:12px}
+td:first-child,th:first-child{padding-left:14px;text-align:left}td:last-child,th:last-child{padding-right:14px}
+td{font-family:Consolas,"Microsoft YaHei UI",monospace}
+tbody tr{cursor:pointer}
+tbody tr:hover,tbody tr.pick{background:#21303f}
+.tag{display:inline-grid;place-items:center;border-radius:50%;width:19px;height:19px;color:#0b1321;font-weight:700;margin-right:6px;font-size:12px}
+.bad{color:var(--warn)}.pending{color:#9eb1c2}.good{color:var(--accent)}
+#detail{min-height:65px;padding:10px 14px;color:#cedae6;font-size:12px}
+#detail div+div{margin-top:5px}
+#space{width:100%;height:clamp(248px,22vw,380px);cursor:grab;display:block;touch-action:none}
+#space:active{cursor:grabbing}
+.inline{display:flex;justify-content:space-between;padding:0 14px 10px;gap:10px;flex-wrap:wrap}
+.foot{font-size:12.5px;color:var(--muted);margin-top:14px;flex-wrap:wrap}
+.nowrap{overflow-x:auto}
+label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+input[type=checkbox]{margin:0;accent-color:var(--accent);min-height:auto}
+@media(max-width:1220px){.layout{grid-template-columns:1.33fr 1fr}main{width:97%}table{font-size:12px}td,th{padding:9px 4px}.summary{gap:13px}#space{height:260px}.stack,.layout{gap:11px}}
+@media(max-width:1000px){.layout{grid-template-columns:1fr}.summary{order:3;width:100%;justify-content:space-between}.stack{grid-template-columns:1fr}#space{height:340px}main{width:95%;max-width:820px}h1{font-size:21px}nav{font-size:12px}.foot{flex-direction:column;align-items:flex-start}}
+@media(max-width:600px){main{padding-top:14px}.bar,.slab{padding:10px}.summary{font-size:11px;gap:9px}.summary strong{font-size:13px}button,select,input{min-height:30px;padding:4px 6px;font-size:12px}.scale{font-size:11px}h1 small{font-size:12px}#space{height:280px}td,th{font-size:11px;padding:8px 3px}.tag{width:16px;height:16px;font-size:11px;margin-right:3px}td:first-child,th:first-child{padding-left:7px}td:last-child,th:last-child{padding-right:7px}.keys{flex-wrap:wrap}#film{min-height:185px}header{gap:9px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>四机测量 <small>标准测试 · 相对尺度</small></h1>
+<div class="summary" id="summary"></div>
+<nav><a href="四机标点.png" target="_blank">原片标点</a><a href="四点轨迹.csv" download>轨迹表</a><a href="二维观测.csv" download>二维观测</a><a href="四点轨迹.png" target="_blank">位移曲线</a><a href="观测与误差.png" target="_blank">误差图</a></nav>
+</header>
+<div class="layout">
+<section class="card">
+<div class="bar"><div class="keys"><h2 id="headline">同步原片</h2><span id="mode"></span><span id="clock"></span></div>
+<div class="chooser"><label><input type="checkbox" id="mark" checked>标点</label><div class="chooser" id="which"></div></div></div>
+<canvas id="film" width="1536" height="1126" aria-label="四台相机同帧灰度缩略图与原图测得的白点中心"></canvas>
+<div class="slab">
+<div class="toolrow">
+<div class="actions"><button id="prev" aria-label="上一帧">‹</button><button id="play">播放</button><button id="next" aria-label="下一帧">›</button>
+<label><input type="number" id="frame" min="0" step="1" aria-label="同步帧号"><span id="end"></span></label>
+<select id="speed" aria-label="回放倍速"><option value="0.25">0.25×</option><option value="0.5">0.5×</option><option value="1" selected>原速</option><option value="2">2×</option></select></div>
+<div class="actions"><button id="backFull">上个完整帧</button><button id="forwardFull">下个完整帧</button><button id="bad">找超差</button></div>
+</div>
+<canvas id="rail" height="40" width="1500" aria-label="各帧有效点数柱状图"></canvas>
+<input id="range" aria-label="选择同步帧" type="range" step="1" min="0">
+<div class="scale"><span>柱高为有效点数，橙线为超差帧</span><span id="srcNote">左右方向键逐帧 · 空格播放</span></div>
+</div>
+</section>
+<div class="stack">
+<section class="card">
+<div class="bar"><h2>三维坐标与位移</h2><span id="valid" class="good"></span><span class="quiet">单位 U</span></div>
+<div class="nowrap"><table><thead><tr><th>点号</th><th>机数</th><th>X</th><th>Y</th><th>Z</th><th>位移</th><th>RMS 像素</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div id="detail"></div></section>
+<section class="card">
+<div class="bar"><h2>空间轨迹</h2><div class="chooser" id="axes"></div></div>
+<canvas id="space" aria-label="可旋转的三维轨迹，缺测段无连线"></canvas>
+<div class="inline"><span class="note">拖动旋转 · 点表格行查看单点</span><button id="reset" class="note">显示四点</button></div>
+</section>
+</div>
+</div>
+<div class="foot"><span id="source"></span><span>1 U 为主翼两白圆心定尺距离。当前无毫米基准。</span></div>
+</main>
+<script>
+"use strict";
+const D=__LOCAL_DATA__;
+const $=id=>document.getElementById(id);
+const F=D.frames,N=F.length, C=D.colors, names=D.names;
+const words={valid:"有效",single_view:"只有一机",no_confirmed_center:"未确认",high_reprojection:"重投影超差",small_intersection_angle:"交角不足",behind_camera:"负深度",degenerate:"无法求交",no_convergence:"未收敛"};
+const groups={optics:"标定组",scale:"定尺组",blind:"盲测组"};
+const fmt=(x,n=5)=>x==null?"·":x.toFixed(n);
+const pad=x=>String(x).padStart(6,"0");
+const fail=f=>f.m.some(m=>m.n>=2&&m.s!=="valid");
+const mat=$("film"),ctx=mat.getContext("2d"),rail=$("rail");
+// 回放序号避免已停止的绘制任务覆盖当前帧。
+let index=530, focus=-1, camera=-1, playing=false, img=null, serial=0, desired=530, playGeneration=0;
+let az=-.42, el=.28;
+const stats=D.summary.total;
+$("summary").innerHTML="<span>同步帧<strong>"+N+"</strong></span><span>四点齐全<strong>"+stats.frames_with_all_4+"</strong></span><span>有效三维点<strong>"+stats.valid_3d+"</strong></span>";
+$("source").textContent="相机 0 光心为原点，X 向右，Y 向下，Z 向前。位移相对第 "+D.summary.reference_frame+" 帧。";
+$("frame").max=$("range").max=N-1;
+$("end").textContent="/ "+(N-1);
+function buttons(place,items,click){
+  for(const [j,label] of items.entries()){
+    const b=document.createElement("button");b.textContent=label;
+    b.onclick=()=>click(j);$(place).append(b);
+  }
+  pick(place,0);
+}
+function pick(place,j){
+  Array.from($(place).children).forEach((x,k)=>{x.classList.toggle("chosen",k===j);x.setAttribute("aria-pressed",String(k===j))});
+}
+buttons("which",["四机","C0","C1","C2","C3"],j=>{camera=j-1;pick("which",j);drawFilm()});
+buttons("axes",["三维","XY","XZ","YZ"],j=>{[az,el]=[[-.42,.28],[0,0],[0,Math.PI/2],[-Math.PI/2,0]][j];pick("axes",j);drawSpace()});
+function drawFilm(){
+  if(!img)return;
+  const w=mat.width,h=mat.height, f=F[index], k=(camera===-1?1:2);
+  ctx.fillStyle="#0a1017";ctx.fillRect(0,0,w,h);
+  for(let c=0;c<4;c++){
+    if(camera!==-1&&c!==camera)continue;
+    const sx=c%2*768,sy=Math.floor(c/2)*563,vx=camera<0?sx:0,vy=camera<0?sy:0;
+    ctx.save();ctx.translate(vx,vy);ctx.beginPath();ctx.rect(0,0,k*768,k*563);ctx.clip();
+    ctx.drawImage(img,sx,sy,768,563,0,0,k*768,k*563);
+    ctx.strokeStyle="#213446";ctx.lineWidth=3;ctx.strokeRect(0,0,k*768,k*563);
+    ctx.fillStyle="rgba(8,16,24,.84)";ctx.fillRect(12,12,258,43);
+    ctx.fillStyle="#edf6ff";ctx.font="600 25px Consolas, monospace";ctx.textAlign="left";ctx.textBaseline="middle";
+    ctx.fillText("C"+c+"   "+D.cameras[c],24,35);
+    if($("mark").checked)for(const [p,u,v,d] of f.v[c]){
+      const x=((u+.5)*768/D.size[0]-.5)*k, y=((v+.5)*563/D.size[1]-.5)*k;
+      const r=Math.max(13,d*.75*k*768/D.size[0]);
+      const sxp=x>768*k-60?-1:1,syp=y<60?1:-1;
+      const x1=x+sxp*(r+17),y1=y+((p%2===1&&y<563*k-60&&y>=60)?1:syp)*(r+17);
+      ctx.globalAlpha=focus<0||p===focus?1:.35;
+      ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+      ctx.strokeStyle="#0b111b";ctx.lineWidth=6;ctx.stroke();
+      ctx.lineWidth=3;ctx.strokeStyle=C[p];ctx.stroke();
+      ctx.beginPath();ctx.moveTo(x-4,y);ctx.lineTo(x+4,y);ctx.moveTo(x,y-4);ctx.lineTo(x,y+4);ctx.lineWidth=2;ctx.stroke();
+      ctx.fillStyle=C[p];ctx.beginPath();ctx.arc(x1,y1,17,0,Math.PI*2);ctx.fill();
+      ctx.strokeStyle="#0a151b";ctx.stroke();ctx.textAlign="center";ctx.font="bold 24px Arial";ctx.fillStyle="#0c161e";
+      ctx.fillText(String(p+1),x1,y1+1);
+    }
+    ctx.restore();
+  }
+}
+function drawRail(){
+  const g=rail.getContext("2d"),w=rail.width,h=rail.height;
+  g.clearRect(0,0,w,h);
+  g.fillStyle="#27384b";g.fillRect(0,h-3,w,3);
+  F.forEach((f,j)=>{
+    const x=Math.round(w*j/N);
+    if(f.n){g.fillStyle=f.n===4?"#70d6b8":"#507f94";g.fillRect(x,h-9*f.n,w/N+1,f.n*9)}
+    if(fail(f)){g.fillStyle="#ff9770";g.fillRect(x,0,3,h)}
+  });
+  g.fillStyle="#f2f7ff";g.fillRect(w*index/N,0,4,h);
+}
+const points=F.flatMap(f=>f.m.filter(m=>m.s==="valid").map(m=>m.xyz));
+const bounds=[0,1,2].map(i=>[Math.min(...points.map(x=>x[i])),Math.max(...points.map(x=>x[i]))]);
+const center=bounds.map(([a,b])=>(a+b)*.5);
+
+const canvas=$("space");
+function drawSpace(){
+  const box=canvas.getBoundingClientRect(),w=box.width,h=box.height,r=window.devicePixelRatio||1;
+  if(!w||!h)return;
+  if(canvas.width!==Math.round(w*r)||canvas.height!==Math.round(h*r)){
+    canvas.width=Math.round(w*r);canvas.height=Math.round(h*r);
+  }
+  const g=canvas.getContext("2d");g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);
+  const ca=Math.cos(az),sa=Math.sin(az),ce=Math.cos(el),se=Math.sin(el);
+  function dir([x,y,z]){return [ca*x-sa*z,ce*y+se*(sa*x+ca*z)]}
+  const project=xyz=>dir(xyz.map((x,i)=>x-center[i]));
+  const pl=points.map(project);
+  const min=[0,1].map(j=>Math.min(...pl.map(a=>a[j]))),max=[0,1].map(j=>Math.max(...pl.map(a=>a[j])));
+  const sc=Math.min((w-94)/(max[0]-min[0]),(h-48)/(max[1]-min[1]));
+  const xy=xyz=>project(xyz).map((x,i)=>(x-(min[i]+max[i])*.5)*sc+(i===0?w/2+19:h/2));
+  g.lineCap="round";g.lineJoin="round";
+  const length=[.1,.2,.5,1,2,5].filter(v=>v*sc<w*.19).pop();
+  if(length){
+    g.lineWidth=1;g.strokeStyle="#b7c9de";g.beginPath();g.moveTo(14,19);g.lineTo(14,24);g.lineTo(14+length*sc,24);g.lineTo(14+length*sc,19);g.stroke();
+    g.fillStyle="#cedbea";g.textAlign="left";g.font="11px Consolas,monospace";g.fillText(length+" U",14,15);
+  }
+  for(let j=0;j<3;j++){
+    const ax=[0,0,0];ax[j]=1;
+    const [x,y]=dir(ax);
+    if(Math.hypot(x,y)<.005)continue;
+    g.strokeStyle=g.fillStyle=["#f9aa94","#9eebcd","#a4caff"][j];
+    g.lineWidth=1.4;g.beginPath();g.moveTo(40,h-39);g.lineTo(40+23*x,h-39+23*y);g.stroke();
+    g.font="bold 11px Arial";g.textAlign="center";g.fillText("XYZ"[j],40+33*x,h-35+33*y);
+  }
+  const lines=[];
+  for(let p=0;p<4;p++){
+    if(focus!==-1&&focus!==p)continue;
+    const line=F.map(f=>f.m[p].s==="valid"?xy(f.m[p].xyz):null);
+    lines.push([p,line]);
+    g.strokeStyle=g.fillStyle=C[p];
+    g.globalAlpha=focus<0 ? .5 : .76;g.lineWidth=1.3;
+    g.beginPath();
+    line.forEach((v,j)=>{
+      if(!v)return;
+      if(j>0&&line[j-1])g.lineTo(...v);
+      else{g.moveTo(...v);if(!line[j+1])g.fillRect(v[0]-1,v[1]-1,2,2)}
+    });
+    g.stroke();
+    g.globalAlpha=1;g.lineWidth=2.5;g.beginPath();
+    for(let i=index;i>0&&i>index-30&&line[i]&&line[i-1];i--){g.moveTo(...line[i]);g.lineTo(...line[i-1])}
+    g.stroke();
+  }
+  for(const [p,line] of lines){
+    if(!line[index])continue;
+    const [x,y]=line[index];g.fillStyle=C[p];g.strokeStyle="#0b151e";g.lineWidth=1.8;
+    g.beginPath();g.arc(x,y,9,0,Math.PI*2);g.fill();g.stroke();
+    g.font="bold 11px Arial";g.textAlign="center";g.fillStyle="#09151b";g.fillText(String(p+1),x,y+4);
+  }
+}
+function selected(p){focus=focus===p?-1:p;drawFilm();drawSpace();drawRows()}
+function drawRows(){
+  const f=F[index];$("valid").textContent=f.n+" / 4 有效";
+  $("rows").replaceChildren();
+  f.m.forEach((m,p)=>{
+    const row=document.createElement("tr");row.tabIndex=0;row.className=p===focus?"pick":"";
+    row.onclick=()=>selected(p);row.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();selected(p)}};
+    const name='<span class="tag" style="background:'+C[p]+'">'+(p+1)+'</span>'+names[p];
+    const vals=m.s==="valid"?[...m.xyz,m.d[3]].map(v=>"<td>"+fmt(v,4)+"</td>").join(""):
+      '<td colspan="4" class="'+(m.n>1?"bad":"pending")+'">'+words[m.s]+'</td>';
+    row.innerHTML="<td>"+name+"</td><td>"+m.n+"</td>"+vals+"<td>"+fmt(m.e[0],3)+"</td>";
+    $("rows").append(row);
+  });
+  const detail=$("detail");
+  if(focus<0){
+    detail.innerHTML="<div>位移为相对第 "+D.summary.reference_frame+" 帧的直线距离，RMS 为各机重投影误差的均方根。</div><div>画面仅标已确认的二维点。三维轨迹仅连接连续有效帧。</div>";
+  }else{
+    const m=f.m[focus], pos=f.v.map((v,c)=>{
+      const a=v.find(k=>k[0]===focus);return a?"C"+c+" ("+fmt(a[1],1)+", "+fmt(a[2],1)+")":"";
+    }).filter(Boolean);
+    let text=names[focus]+" · "+words[m.s];
+    if(m.s==="valid")text+="　位移分量 ("+m.d.slice(0,3).map(v=>fmt(v,4)).join(", ")+") U";
+    if(m.n>=2)text+="　最大残差 "+fmt(m.e[1],3)+" px";
+    detail.innerHTML="<div>"+text+"</div><div>"+(pos.length?pos.join("　")+" px":"本帧四机均无已确认圆心")+"</div>";
+  }
+}
+function shown(){
+  $("frame").value=$("range").value=index;
+  $("mode").textContent=groups[F[index].g];
+  $("clock").textContent=fmt(F[index].t,3)+" s";
+  $("headline").textContent="第 "+index+" 帧";
+  $("prev").disabled=index===0;$("next").disabled=index===N-1;
+  $("backFull").disabled=!F.slice(0,index).some(f=>f.n===4);
+  $("forwardFull").disabled=!F.slice(index+1).some(f=>f.n===4);
+  drawFilm();drawRail();drawRows();drawSpace();
+}
+function gotoFrame(i){
+  desired=Math.max(0,Math.min(N-1,Math.round(i)));
+  const id=++serial,j=desired,next=new Image();
+  next.onload=()=>{
+    if(id!==serial)return;
+    img=next;index=j;shown();
+    if(playing&&index===N-1)stop();
+  };
+  next.onerror=()=>{
+    if(id!==serial)return;
+    stop();$("srcNote").textContent="未读到画面/"+pad(j)+".jpg，请核对目录";
+    $("srcNote").className="bad";$("range").value=$("frame").value=index;
+  };
+  next.src="画面/"+pad(j)+".jpg";
+}
+function stop(){
+  playing=false;playGeneration++;$("play").textContent="播放";
+  serial++;desired=index;
+}
+function manual(i){stop();gotoFrame(i)}
+function toggle(){
+  if(playing){stop();return}
+  const start=index===N-1?0:index;
+  playing=true;$("play").textContent="暂停";
+  const id=++playGeneration,begin=performance.now(),speed=Number($("speed").value);
+  if(start!==index)gotoFrame(start);
+  let k=start;
+  function step(now){
+    if(id!==playGeneration||!playing)return;
+    const t=F[start].t+(now-begin)*speed/1000;
+    while(k<N-1&&F[k+1].t<=t)k++;
+    if(desired===index&&k>index)gotoFrame(k);
+    if(playing)requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+$("play").onclick=toggle;$("prev").onclick=()=>manual(desired-1);$("next").onclick=()=>manual(desired+1);
+$("range").oninput=e=>manual(Number(e.target.value));
+$("frame").onchange=e=>manual(Number(e.target.value));
+$("frame").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();e.target.blur()}};
+$("mark").onchange=drawFilm;
+$("speed").onchange=()=>{if(playing){stop();toggle()}};
+$("reset").onclick=()=>selected(-1);
+$("forwardFull").onclick=()=>{const k=F.findIndex((f,i)=>i>index&&f.n===4);if(k>=0)manual(k)};
+$("backFull").onclick=()=>{for(let i=index-1;i>=0;i--)if(F[i].n===4){manual(i);break}};
+$("bad").onclick=()=>{for(let i=1;i<=N;i++)if(fail(F[(i+index)%N])){manual((i+index)%N);break}};
+$("bad").disabled=!F.some(fail);
+rail.onclick=e=>manual(e.offsetX/rail.clientWidth*(N-1));
+let grab=null;
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);grab=[e.clientX,e.clientY,az,el]};
+canvas.onpointermove=e=>{if(!grab)return;az=grab[2]+(e.clientX-grab[0])*.009;el=grab[3]+(e.clientY-grab[1])*.009;pick("axes",-1);drawSpace()};
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=()=>{grab=null};
+window.addEventListener("resize",drawSpace);
+document.addEventListener("keydown",e=>{
+  if(e.target.matches("input,select")||e.metaKey||e.altKey||e.ctrlKey)return;
+  if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();manual(desired+(e.key==="ArrowLeft"?-1:1))}
+  if(e.code==="Space"&&!e.target.matches("button,a")){e.preventDefault();toggle()}
+});
+gotoFrame(index);
+</script>
+</body></html>
