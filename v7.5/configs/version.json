@@ -1,0 +1,40 @@
+{
+  "name": "v7.5",
+  "family": "board",
+  "method": "在线跟踪与三类原图光度定位",
+  "source": "programs/run.py",
+  "original": "给定跟踪位置的三类标记光度测量",
+  "extension": "重新点选，增加同步多机逐点重建，单机明确深度不可观测",
+  "weights": [
+    "CoTracker3/scaled_online.pth"
+  ],
+  "identities": [
+    "saddle",
+    "ring",
+    "speckle"
+  ],
+  "queries": true,
+  "cameras": "由 --cameras 提供，飞机按四机顺序，三标记可使用单机",
+  "training": "不依据重放推断训练集独立性",
+  "verification": "本清单说明执行路径，运行须另查本次日志",
+  "output": "逐点跟踪.csv、逐点三维.csv 和 measurements.npz",
+  "criteria": "三种图案的原图局部观测",
+  "historical_reference": "board_measure.py",
+  "packages": [
+    "vendor",
+    "co-tracker"
+  ],
+  "input_type": "Pic_*.bmp",
+  "source_boundary": "本版仅依赖独立标定、固定权重和通用运行环境。每次只挂载本次原图，新建输出。",
+  "timestamp": "UTC+08:00",
+  "status": "待原图独立验收",
+  "camera_support": "三标记单机只能测二维，立体需要同步原图和同点初始化",
+  "modules": [
+    "board_measure",
+    "board_replay",
+    "open_tracks",
+    "queries",
+    "reconstruction",
+    "tracks"
+  ]
+}

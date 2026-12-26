@@ -1,0 +1,54 @@
+{
+  "name": "v8.7",
+  "family": "heat",
+  "method": "逐相机并行与解析雅可比",
+  "source": "programs/run.py",
+  "original": "飞机四点测量与几何求解",
+  "extension": "独立标定与本次原图刚体初始化，独立逐点重建",
+  "weights": [
+    "HeatmapCNN/network.pt"
+  ],
+  "identities": [
+    "main_left",
+    "main_right",
+    "tail_left",
+    "tail_right"
+  ],
+  "queries": false,
+  "cameras": "由 --cameras 提供，飞机按四机顺序，三标记可使用单机",
+  "training": "关联原拍摄段的训练权重，不作独立盲测",
+  "verification": "本清单说明执行路径，运行须另查本次日志",
+  "output": "逐点跟踪.csv、逐点三维.csv 和 measurements.npz",
+  "criteria": "原算法已识别的物理身份逐帧观测",
+  "historical_reference": "parallel.py",
+  "packages": [
+    "vendor"
+  ],
+  "input_type": "frame_*.bmp + frames.csv",
+  "source_boundary": "本版仅依赖独立标定、固定权重和通用运行环境。每次只挂载本次原图，新建输出。",
+  "timestamp": "UTC+08:00",
+  "status": "待原图独立验收",
+  "camera_support": "原机型四相机，三角化模型可处理任意两台及以上的有效观测",
+  "modules": [
+    "associate",
+    "body",
+    "differential",
+    "fast_assign",
+    "field_calibration",
+    "field_frames",
+    "four_points",
+    "geometry",
+    "heat",
+    "independent_query",
+    "landmark_measure",
+    "pipeline",
+    "quarter",
+    "queries",
+    "reconstruction",
+    "recording",
+    "replay",
+    "temporal",
+    "tracks",
+    "worker"
+  ]
+}

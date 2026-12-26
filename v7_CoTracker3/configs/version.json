@@ -1,0 +1,43 @@
+{
+  "name": "v7",
+  "family": "clips",
+  "method": "CoTracker3",
+  "source": "programs/run.py",
+  "original": "指定四点的片段跟踪",
+  "extension": "本次原图重新确定查询点，逐帧重放和逐点三角测量",
+  "weights": [
+    "CoTracker3/scaled_online.pth"
+  ],
+  "identities": [
+    "main_left",
+    "main_right",
+    "tail_left",
+    "tail_right"
+  ],
+  "queries": true,
+  "cameras": "由 --cameras 提供，飞机按四机顺序，三标记可使用单机",
+  "training": "不依据重放推断训练集独立性",
+  "verification": "本清单说明执行路径，运行须另查本次日志",
+  "output": "co/、boots/、next/ 中本版本方法对应的子目录",
+  "criteria": "模型可见预测，不含物理身份复核",
+  "historical_reference": "open_tracks.py",
+  "packages": [
+    "vendor",
+    "co-tracker"
+  ],
+  "input_type": "frame_*.bmp + frames.csv",
+  "source_boundary": "本版仅依赖独立标定、固定权重和通用运行环境。每次只挂载本次原图，新建输出。",
+  "timestamp": "UTC+08:00",
+  "status": "待原图独立验收",
+  "camera_support": "原机型四相机，三角化模型可处理任意两台及以上的有效观测",
+  "modules": [
+    "field_calibration",
+    "field_frames",
+    "independent_query",
+    "open_tracks",
+    "pipeline",
+    "queries",
+    "reconstruction",
+    "tracks"
+  ]
+}
