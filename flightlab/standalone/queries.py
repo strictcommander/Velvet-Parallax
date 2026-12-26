@@ -48,20 +48,36 @@ def reference(gray):
     return np.asarray([answer['markers_by_identity'][label]['center_top'] for label in FOUR], float)
 
 
-def initialize(frames, ids, manual, out):
-    result = {}
-    for camera in AIR:
-        for frame in frames:
-            gray = image(camera, frame)
-            if manual:
-                points = click(gray, ids)
-            else:
-                complete = reference(gray)
-                if complete is None:
-                    continue
-                points = complete[[FOUR.index(x) for x in ids]]
-            result[camera] = dict(frame=frame, xy=points.tolist(), labels=ids)
-            break
+def first_observation(task):
+    """在一个机位内严格按时间寻找首个可唯一识别的原始观测。"""
+    camera, frames, ids, manual = task
+    cv2.setNumThreads(1)
+    for frame in frames:
+        gray = image(camera, frame)
+        if manual:
+            points = click(gray, ids)
+        else:
+            complete = reference(gray)
+            if complete is None:
+                continue
+            points = complete[[FOUR.index(x) for x in ids]]
+        return camera, dict(frame=frame, xy=points.tolist(), labels=ids)
+    return camera, None
+
+
+def initialize(frames, ids, manual, out, workers):
+    from concurrent.futures import ProcessPoolExecutor
+    from multiprocessing import get_context
+
+    tasks = [(camera, frames, ids, manual) for camera in AIR]
+    count = min(workers, len(tasks), len(os.sched_getaffinity(0)))
+    if manual or count == 1:
+        found = list(map(first_observation, tasks))
+    else:
+        # 每个机位只由一个进程扫描。按原机位顺序收回，不按任务结束先后选点。
+        with ProcessPoolExecutor(count, mp_context=get_context('spawn')) as pool:
+            found = list(pool.map(first_observation, tasks))
+    result = {camera: item for camera, item in found if item is not None}
     save(out/'queries.json', dict(mode='当次原图点击' if manual else '当次原图独立四圆几何',
                                   first_unique=result, missing=[c for c in AIR if c not in result]))
     if not result:
@@ -138,7 +154,7 @@ def mose(frames, ref, out):
 
 
 def replay(plan, job, out, frames, calib, stamps):
-    ref = initialize(frames, plan.identities, job['manual'], out)
+    ref = initialize(frames, plan.identities, job['manual'], out, job['workers'])
     if plan.name != 'v1' or tuple(plan.identities) != RIGHT:
         raise ValueError('此模块仅供单点固定参考模型')
     xy, state = mose(frames, ref, out)

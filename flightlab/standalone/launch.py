@@ -65,11 +65,13 @@ def save(path, data):
 
 
 class Sandbox:
-    def __init__(self, output):
+    environment = 'environment'
+
+    def __init__(self, output, *, allow_devices=True):
         self.output = output
         self.command = ['bwrap', '--die-with-parent', '--ro-bind', '/', '/',
                         '--tmpfs', str(BASE), '--dev', '/dev', '--proc', '/proc', '--chdir', str(BASE)]
-        if os.environ.get('BLACK_GPU_JOB') == '1':
+        if allow_devices and os.environ.get('BLACK_GPU_JOB') == '1':
             for node in ('nvidia0', 'nvidiactl', 'nvidia-uvm', 'nvidia-uvm-tools'):
                 self.command.extend(['--dev-bind', '/dev/'+node, '/dev/'+node])
         self.manifest = []
@@ -95,6 +97,13 @@ class Sandbox:
             if not file.name.startswith(('test_', 'benchmark_', 'probe_')):
                 self.attach(file, (dest or source)/file.name)
 
+    def native_stage(self):
+        stage = self.output/'native'
+        stage.mkdir()
+        (stage/'tmp').mkdir()
+        (stage/'results').mkdir()
+        return stage
+
     def programs(self, plan, a):
         self.attach(BASE/'MoSE3'/'.venv')
         if plan.family == 'black':
@@ -113,10 +122,7 @@ class Sandbox:
         for name in needed:
             self.attach(SOURCE/(name + '.py'))
         if plan.family in ('scan', 'native'):
-            stage = self.output/'native'
-            stage.mkdir()
-            (stage/'tmp').mkdir()
-            (stage/'results').mkdir()
+            stage = self.native_stage()
             ver = BASE/plan.name
             self.attach(stage, ver, writable=True)
             self.code(ver/'programs')
@@ -193,12 +199,20 @@ class Sandbox:
             folder = root/camera
             if folder.resolve(strict=True) != folder:
                 raise ValueError('相机目录不是独立原图目录')
-            for name in ['frames.csv', *(f'frame_{f:06d}.bmp' for f in range(a.first, a.last+1))]:
+            files = ['frames.csv', *(f'frame_{f:06d}.bmp' for f in range(a.first, a.last+1))]
+            full = (a.first, a.last) == (135, 870)
+            # 整段逐文件挂载加上标定曝光会超过 bwrap 的参数上限。只有精确清单才能整目录只读挂载。
+            if full and {p.name for p in folder.iterdir()} != set(files):
+                raise ValueError('整段相机目录应只含指定的原始图像和时钟文件 ' + camera)
+            for name in files:
                 file = folder/name
-                if file.is_symlink():
-                    raise ValueError('输入不能引用外部文件')
-                self.attach(file, record=name == 'frames.csv')
+                if file.is_symlink() or not file.is_file():
+                    raise ValueError('输入必须是无链接的普通文件 ' + str(file))
+                if not full:
+                    self.attach(file, record=name == 'frames.csv')
                 count += int(name != 'frames.csv')
+            if full:
+                self.attach(folder)
         if a.current_cameras:
             cal = independent(a.current_cameras)
             if cal.name == 'cameras_raw4096.json' or cal.suffix.lower() != '.json' or not cal.is_relative_to(BASE/'Calibration'):
@@ -221,7 +235,7 @@ def command(plan, a, output, box):
     box.programs(plan, a)
     box.weights(plan, a)
     count = box.inputs(plan, a)
-    home = output/'environment'
+    home = output/box.environment
     home.mkdir()
     for key in ('tmp', 'cache', 'mpl', 'cuda'):
         (home/key).mkdir()
