@@ -2,6 +2,8 @@
 
 ## 新版入口
 
+- [v11.4](WhiteMarkerDetection/v11.4/README.md)　按整条翼缘的相关误差和独立运动估计作原图联合求解，保留无约束位姿与观测状态
+
 - [v11.3](WhiteMarkerDetection/v11.3/README.md)　按原图学习翼缘表观厚度，分开核验标记姿态和轮廓姿态。
 
 - [v11.2](WhiteMarkerDetection/v11.2/README.md)　联合估计镜头畸变和标记形变，支持独立五折时段核验。
