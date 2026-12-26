@@ -7,6 +7,7 @@ from time import perf_counter
 from types import SimpleNamespace
 import subprocess
 import json
+import os
 import numpy as np
 import cv2
 from tracks import AIR, BASE, ROOT, FOUR, SCRATCH, HEAT
@@ -120,6 +121,26 @@ def replay(plan, job, out, frames, calib, stamps):
     if plan.family == 'outline' and (not np.array_equal(FRAMES, list(frames))):
         raise ValueError('本版原始机身轮廓标定和双向求解要求完整 736 组')
     X, limit = initialize(out, frames, T, P, job['workers'])
+    if os.environ.get('BLACK_GPU_PHASED') == '1':
+        # 原图预标定已完成，尚未进入网络加载。只接受本次输出目录内的新授权。
+        import stat
+        from time import sleep
+        grant = out / 'gpu.granted'
+        if os.path.lexists(grant):
+            raise FileExistsError('显卡申请前已有授权文件')
+        requested, start = now(), perf_counter()
+        save(out / 'gpu.request', dict(version=plan.name, requested=requested))
+        while True:
+            try:
+                token = grant.lstat()
+            except FileNotFoundError:
+                sleep(0.25)
+                continue
+            if not stat.S_ISREG(token.st_mode) or token.st_uid != os.geteuid() or token.st_nlink != 1:
+                raise ValueError('显卡授权须为本次任务的独立普通文件')
+            break
+        save(out / 'gpu_wait.json', dict(version=plan.name, requested=requested,
+             granted=now(), seconds=perf_counter() - start))
     obs, poses, sensitivity = track(plan, job, out, frames, X, T, P, limit)
     stats = export(out, calib, list(frames), stamps, FOUR, obs)
     front = np.isfinite(poses[:, 0, 0])

@@ -162,8 +162,29 @@ def run(args, plan, workspace, out, scratch):
                workers=args.workers, input=None if args.check else str(raw),
                raw_images=count, manual=args.manual, cameras=cameras, mounts=mounts, check=args.check)
     log(out/'invocation.json', job)
+    phased = os.environ.get('BLACK_GPU_PHASED') == '1' and not args.check
+    if 'BLACK_GPU_CONTROL' in os.environ:
+        command.extend(['--unsetenv', 'BLACK_GPU_CONTROL'])
+    if phased:
+        # 控制目录由外层调度独占，既不挂载到隔离视图，也不传给计算程序。
+        control = Path(os.environ['BLACK_GPU_CONTROL'])
+        pool = workspace / 'flightlab/work/black11/main/split_pool'
+        if (control.parent != pool or control.resolve(strict=True) != control or
+                not control.is_dir() or control.stat().st_uid != os.geteuid() or
+                any(control.is_relative_to(m['path']) or Path(m['path']).is_relative_to(control)
+                    for m in mounts)):
+            raise ValueError('调度目录须为未挂载的本次独立实体目录')
+        if (out.resolve(strict=True) != out or not out.is_dir() or
+                not out.is_relative_to(workspace) or '\n' in str(out) or '\r' in str(out)):
+            raise ValueError('输出路径不能重定向')
+        with (control / 'output.path').open('x', encoding='utf8') as stream:
+            stream.write(str(out) + '\n')
+        command.extend(['--setenv', 'BLACK_GPU_PHASED', '1'])
     command.extend([str(python), '-Bu', str(HERE/'programs'/'compute.py'), str(out)])
     status = subprocess.run(command).returncode
+    if phased:
+        # 只在整个隔离进程已退出后交还显卡，即使它以非零状态退出。
+        log(out / 'gpu.done', dict(version=VERSION, finished=now(), returncode=status))
     if status != 0:
         raise ChildProcessError(f'计算失败，退出码 {status}')
 
