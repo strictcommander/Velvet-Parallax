@@ -37,6 +37,9 @@ class Pool:
         if not len(self.frames):
             raise ValueError('该批次没有指定时段的观测')
         self.index = {int(f): i for i, f in enumerate(self.frames)}
+        if 'parts' in config:
+            self._read_parts(config['parts'])
+            return
         with np.load(checked(self.folder/'artifacts'/'candidates.npz'), allow_pickle=False) as z:
             n = z['index_count']
             start = z['index_start']
@@ -62,6 +65,32 @@ class Pool:
             raise ValueError('全图原始编号重用或乱序')
         if np.any(self.minor <= 0) or np.any(self.major < self.minor):
             raise ValueError('暗斑直径无效')
+
+    def _read_parts(self, parts):
+        """植入全局原始编号。开发模式连留出时段的观测文件都不打开。"""
+        pieces = []
+        offset = 0
+        for i, info in enumerate(parts):
+            rows = np.asarray(info['frames'], int)
+            if (info['batch'] != i or info['raw_start'] != offset or len(rows) == 0
+                    or info['static'] != f'static_{i:03d}' or holdout(rows).any() != holdout(rows).all()):
+                raise ValueError('原图分段不连续或时段交叉')
+            if np.isin(rows, self.frames).any():
+                subset = Pool(self.folder.parent/info['static'], mode=self.mode, require_all=False)
+                if (not np.array_equal(subset.frames, rows)
+                        or np.any(subset.candidate_id >= info['raw_count'])):
+                    raise ValueError('批内帧号或原始候选编号不符')
+                subset.candidate_id += offset
+                pieces.append(subset)
+            offset += info['raw_count']
+        if not pieces or not np.array_equal(self.frames, np.concatenate([s.frames for s in pieces])):
+            raise ValueError('分批文件没有完整覆盖指定时段')
+        counts = np.concatenate([np.diff(s.offset) for s in pieces])
+        self.offset = np.r_[0, np.cumsum(counts)]
+        for name in self.data_fields:
+            setattr(self, name, np.concatenate([getattr(s, name) for s in pieces]))
+            for s in pieces:
+                delattr(s, name)
 
     def group(self, frame, cam=None):
         i = self.index[int(frame)] * len(CAMERAS)
