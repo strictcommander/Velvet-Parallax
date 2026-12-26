@@ -45,13 +45,15 @@ def label(q):
     return q['v']+branch+(' · 近帧' if q['extra'] else '')
 
 
-def table(rows):
+def table(rows, *, overview=False):
     tr = []
     for q in rows:
         for k,m in q['metrics'].items():
             title,unit = METRICS[k]
             n, avg, med, hi, maximum, passed, rms = m['stats']
-            link = q['v']+'/误差分析.html' if len(rows)>1 else '误差分析.html'
+            folder=q['v']+'/' if overview else ''
+            route=q['route']+('_near' if q['extra'] else '')
+            link=f'{folder}误差分析.html?r={route}&amp;m={k}'
             tr.append(f'<tr><td><a href="{link}">{label(q)}</a></td><td>{title} ({unit})</td>'
                       f'<td>{n:,}</td><td>{fixed(avg)}</td><td>{fixed(med)}</td><td>{fixed(hi)}</td><td>{fixed(maximum)}</td></tr>')
     return '<div class="scroll"><table><thead><tr><th>版本</th><th>指标</th><th>可核</th><th>平均</th><th>中位</th><th>P95</th><th>最大</th></tr></thead><tbody>'+''.join(tr)+'</tbody></table></div>'
@@ -279,7 +281,7 @@ def main():
             require(0<=t['n']<=t['common']<=min(names[z]['metrics'][k]['stats'][0] for z in [x,y]),'交集大小异常')
     camera_study={r['v']:r['cameraStudy'] for batch in groups.values() for r in batch if 'cameraStudy' in r}
     summary=dict(cameraStudy=camera_study,pairs=pairs,examples=evidence['_cases'],rows=compacted,old=old,history=oldmaster['history'],catalog=catalog)
-    put(out/'误差分析总览.html',wrap('各版本误差总览','overview',summary,plain=table(compacted)))
+    put(out/'误差分析总览.html',wrap('各版本误差总览','overview',summary,plain=table(compacted,overview=True)))
     put(out/'轨迹回放馆.html',wrap('轨迹回放馆','gallery',dict(replays=replay,catalog=catalog),
                   plain='<p>请启用 JavaScript 查看交互回放。</p>'))
     print('版本',len(groups),'历史',len(old),'路线',len(compacted),'网页',len(list(out.rglob('*.html'))))
