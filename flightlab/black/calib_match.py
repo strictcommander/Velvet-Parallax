@@ -2,7 +2,7 @@
 from itertools import combinations
 import argparse,time,json
 import cv2,numpy as np
-from calib_scene import CAMS,WORK,session,save,now,write_table,external,points,centers,update
+from calib_scene import CAMS,ROOT,session,save,now,write_table,external,points,centers,update
 from pathlib import Path
 
 def skew(v):
@@ -36,16 +36,11 @@ def stats(d):
     return dict(count=len(a),median=float(np.median(a)),p95=float(np.percentile(a,95)),
                 max=float(np.max(a)),rms=float(np.sqrt((a*a).mean())),within1=int((a<=1).sum()),within5=int((a<=5).sum()))
 
-# 相机成组标定依赖固定场景本身。下面只描述该场地的标定格、地面基座和胶带框。
+# 相机成组标定依赖固定场景本身。配置只描述场地的标定格、地面基座和胶带框。
 # 区域为 4096×3000 原图左上零基的半开矩形。其他布置必须显式提供新场地的对应区域。
-ZONES={
-    'BC-PC01-C0':[[2260,440,2600,900],[1300,2350,2460,3000]],
-    'BC-PC01-C1':[[2330,350,2710,805],[1320,2250,2660,3000]],
-    'BC-PC08-C0':[[1270,325,1630,810],[930,2210,2170,3000]],
-    'BC-PC08-C1':[[2110,300,2440,810],[1590,2180,2940,3000]]}
 
 def prepare(scene,zones):
-    if not (scene/'pipeline_complete.json').is_file() or not scene.resolve().is_relative_to(WORK.parents[2]):raise ValueError(scene)
+    if not (scene/'pipeline_complete.json').is_file() or not scene.resolve().is_relative_to(ROOT/'flightlab'):raise ValueError(scene)
     out=[]
     sift=cv2.SIFT.create(nfeatures=4000,contrastThreshold=.012,enable_precise_upscale=True)
     for i,cam in enumerate(CAMS):
@@ -76,11 +71,13 @@ def match(a,b):
     ba=directional(b[1],a[1])
     return {i:j for i,j in ab.items() if ba.get(j)==i}
 
-def evaluate(scene,out,camera_source,regions=None):
+def evaluate(scene,out,camera_source,regions):
     T,P=external(camera_source)
-    zones=ZONES if regions is None else json.loads(Path(regions).read_text(encoding='utf-8-sig'))
+    spec=Path(regions).resolve(strict=True)
+    if not spec.is_relative_to(ROOT):raise ValueError('固定区域文件必须位于项目内')
+    zones=json.loads(spec.read_text(encoding='utf-8-sig'))
     if not set(CAMS).issubset(zones):raise ValueError('请用 --regions 提供每个机位的固定场地标定区')
-    save(out/'configuration.json',dict(regions=zones,camera_source=str(camera_source.resolve(strict=True)),scene=str(scene.resolve(strict=True))))
+    save(out/'configuration.json',dict(region_source=str(spec),regions=zones,camera_source=str(camera_source.resolve(strict=True)),scene=str(scene.resolve(strict=True))))
     np.savez(out/'A306_external_only.npz',T=T,P=P,cameras=np.array(CAMS),source='独立拍摄 A306 外部标定原值，尚非本场景的最终标定')
     feat=prepare(scene,zones)
     static=[];names=[];rows=[];results={}
@@ -114,6 +111,6 @@ if __name__=='__main__':
     parser.add_argument('scene',type=Path)
     parser.add_argument('--camera-source',type=Path,required=True)
     parser.add_argument('--output',type=Path)
-    parser.add_argument('--regions',type=Path)
+    parser.add_argument('--regions',type=Path,required=True)
     q=parser.parse_args()
     with session('外部标定固定点核验',q.output) as out:evaluate(q.scene,out,q.camera_source,q.regions)

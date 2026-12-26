@@ -67,7 +67,7 @@ class Pool:
             raise ValueError('暗斑直径无效')
 
     def _read_parts(self, parts):
-        """植入全局原始编号。开发模式连留出时段的观测文件都不打开。"""
+        """按批次还原全局原始编号。开发模式连留出时段的观测文件都不打开。"""
         pieces = []
         offset = 0
         for i, info in enumerate(parts):
@@ -111,9 +111,9 @@ class Pool:
             rows = rows[mask[rows]]
         return rows
 
-    def views(self, T, P, frame, *, cameras=tuple(range(len(CAMERAS))), mask=None):
+    def views(self, T, P, frame, *, cameras=tuple(range(len(CAMERAS))), mask=None, scale=None):
         rows = self.select(frame, cameras=cameras, mask=mask)
-        return Views(T, P, self.cam[rows], self.xy[rows], self.candidate_id[rows])
+        return Views(T, P, self.cam[rows], self.xy[rows], self.candidate_id[rows], cameras=cameras, scale=scale)
 
     def locate(self, ids):
         value = np.asarray(ids)

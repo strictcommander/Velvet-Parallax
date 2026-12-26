@@ -105,14 +105,15 @@ def sum_groups(v,groups,n):
     return ans
 
 class Bundle:
-    """固定参考相机与首对基线，仅优化个体三维点、其他相机位姿与指定的畸变项。"""
-    def __init__(self,T,P,obs,lens=()):
+    """固定光心，或固定参考相机与首对基线。三维点逐个优化，不用机体初值和时序平滑。"""
+    def __init__(self,T,P,obs,lens=(),fixed_centers=False):
         camera_frame(T,P)
         if len(set(lens))!=len(lens) or any(j not in range(4,9) for j in lens):raise ValueError('只允许优化畸变项')
         self.lens=tuple(lens)
         self.cameras=len(T)
-        self.rot=3*(self.cameras-1)
-        self.pose=6*self.cameras-7
+        self.fixed_centers=fixed_centers
+        self.rot=3*self.cameras if fixed_centers else 3*(self.cameras-1)
+        self.pose=self.rot if fixed_centers else 6*self.cameras-7
         self.d=self.pose+self.cameras*len(self.lens)
         if obs.shape[-2:]!=(len(T),2):raise ValueError('观测末尾维度与机位不符')
         x=np.asarray(obs,dtype=float).reshape(-1,self.cameras,2)
@@ -125,7 +126,9 @@ class Bundle:
         if len(self.y)*2<self.d+self.n*3:raise ValueError('多机独立约束不足')
         X,_=triangulate(selection,T,P)
         C=centers(T)
+        if fixed_centers and np.linalg.matrix_rank(C-C.mean(0))<2:raise ValueError('固定光心模式至少需三个不共线光心')
         self.length=np.linalg.norm(C[1]-C[0])
+        if self.length<=0:raise ValueError('参考基线长度必须为正')
         self.initial=T[:,:,:3].copy(),C,P.copy(),X
 
     def residual(self,state,jac=False):
@@ -139,7 +142,9 @@ class Bundle:
         G=np.zeros((len(c),2,self.d))
         for j in range(self.cameras):
             a=c==j
-            if j:
+            if self.fixed_centers:
+                G[a,:,3*j:3*j+3]=-Q[a]@cross_product(V[a])
+            elif j:
                 G[a,:,3*j-3:3*j]=-Q[a]@cross_product(V[a])
                 if j==1:G[a,:,self.rot:self.rot+2]=-Y[a]@tangent(C[1]-C[0])
                 else:G[a,:,self.rot+2+3*(j-2):self.rot+5+3*(j-2)]=-Y[a]
@@ -151,11 +156,13 @@ class Bundle:
     def advance(self,state,g,u):
         R,C,P,X=state
         R=R.copy();C=C.copy();P=P.copy()
-        R[1:]=Rotation.from_rotvec(g[:self.rot].reshape(-1,3)).as_matrix()@R[1:]
-        base=C[1]-C[0]
-        shifted=base+tangent(base)@g[self.rot:self.rot+2]
-        C[1]=C[0]+shifted*(self.length/np.linalg.norm(shifted))
-        C[2:]+=g[self.rot+2:self.pose].reshape(-1,3)
+        start=0 if self.fixed_centers else 1
+        R[start:]=Rotation.from_rotvec(g[:self.rot].reshape(-1,3)).as_matrix()@R[start:]
+        if not self.fixed_centers:
+            base=C[1]-C[0]
+            shifted=base+tangent(base)@g[self.rot:self.rot+2]
+            C[1]=C[0]+shifted*(self.length/np.linalg.norm(shifted))
+            C[2:]+=g[self.rot+2:self.pose].reshape(-1,3)
         if self.lens:P[:,self.lens]+=g[self.pose:].reshape(self.cameras,-1)
         return R,C,P,X+u
 
@@ -184,6 +191,18 @@ class Bundle:
             b=sum_groups(Y.transpose(0,2,1)@e[...,None],self.i,self.n)
             if np.any(np.linalg.matrix_rank(L)<3):raise ArithmeticError('三角点几何秩不足')
             cost=(e*e).sum()
+            # 消去局部点，按未加阻尼的一阶模型能降低的最大平方和判定收敛。
+            # 不用“大阻尼下步长趋零”作结束条件，避免未确定或未收敛的参数混入结果。
+            S0=np.linalg.solve(L,np.concatenate((W,b),axis=2))
+            F0=W.reshape(-1,self.d).T@S0.reshape(-1,self.d+1)
+            schur=H-F0[:,:-1]
+            if np.linalg.matrix_rank(schur)!=self.d:raise ArithmeticError('相机约束不足')
+            q=v-F0[:,-1]
+            decrease=q@np.linalg.solve(schur,q)+(b*S0[:,:,-1:]).sum()
+            if decrease<0 or not np.isfinite(decrease):raise ArithmeticError('无阻尼相机正规方程数值不稳定')
+            if decrease<=1.e-10*cost+np.finfo(float).eps**2*(self.y*self.y).sum():
+                R,C,P,X=state
+                return extrinsics(R,C),P,X
             diag=np.arange(3)
             for inner in range(24):
                 M=L.copy();M[:,diag,diag]*=1+lam
@@ -199,11 +218,6 @@ class Bundle:
                 if new<cost:
                     state=trial
                     lam/=3
-                    if cost-new<=1.e-10*cost:
-                        R,C,P,X=state
-                        Schur=H-W.reshape(-1,self.d).T@np.linalg.solve(L,W).reshape(-1,self.d)
-                        if np.linalg.matrix_rank(Schur)!=self.d:raise ArithmeticError('相机约束不足')
-                        return extrinsics(R,C),P,X
                     break
                 lam*=10
             else:raise ArithmeticError('相机优化未找到下降方向')
