@@ -2,6 +2,8 @@
 
 ## 新版入口
 
+- [v11.2](WhiteMarkerDetection/v11.2/README.md)　联合估计镜头畸变和标记形变，支持独立五折时段核验。
+
 - [v11.1](WhiteMarkerDetection/v11.1/README.md)　从原图局部解码，联合标定并按留出时段复核相机和机体姿态。
 
 - [v11](WhiteMarkerDetection/v11/README.md)　单次原图检测，多视角四孔定名，联合标定与分段留机复核。
