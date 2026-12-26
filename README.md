@@ -2,6 +2,8 @@
 
 ## 新版入口
 
+- [v11.3](WhiteMarkerDetection/v11.3/README.md)　按原图学习翼缘表观厚度，分开核验标记姿态和轮廓姿态。
+
 - [v11.2](WhiteMarkerDetection/v11.2/README.md)　联合估计镜头畸变和标记形变，支持独立五折时段核验。
 
 - [v11.1](WhiteMarkerDetection/v11.1/README.md)　从原图局部解码，联合标定并按留出时段复核相机和机体姿态。
