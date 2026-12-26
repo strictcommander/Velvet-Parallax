@@ -22,6 +22,15 @@ def align(x, y):
     return np.concatenate((R, t), axis=-1)
 
 
+def ensure_rotation(R):
+    """旋转必须保持刚体距离和右手性。不可在输出端正交化掩盖求解错误。"""
+    if R.shape[-2:] != (3, 3) or not np.isfinite(R).all():
+        raise ValueError('旋转矩阵输入有误')
+    gram = R @ np.swapaxes(R, -1, -2)
+    if np.any(np.abs(gram-np.eye(3)) > 1.e-9) or np.any(np.abs(np.linalg.det(R)-1.) > 1.e-9):
+        raise ValueError('输入不是正交的右手旋转矩阵')
+
+
 def transform(pose, body):
     return np.einsum('...ij,...mj->...mi', pose[..., :3], body) + pose[..., 3][..., None, :]
 
@@ -139,6 +148,7 @@ class RigidBundle:
             raise ValueError('结构或位姿与观测维度不符')
         if not np.isfinite(H).all() or not np.isfinite(X).all():
             raise ValueError('只向求解器传入有可观测初始化的连通分量')
+        ensure_rotation(H[:, :, :3])
         if fixed is not None:
             if not 0 <= fixed < self.n:
                 raise ValueError('锚定序号超出范围')
@@ -180,5 +190,6 @@ class RigidBundle:
             if cost-new <= tol * max(cost, np.finfo(float).eps):
                 status = '相对代价收敛'
                 break
+        ensure_rotation(H[:, :, :3])
         return X, H, dict(status=status, cost=trace, observations=len(self.f),
                           fixed=fixed, scale=self.scale)

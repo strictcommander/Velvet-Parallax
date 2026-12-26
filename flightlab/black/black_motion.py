@@ -44,8 +44,13 @@ def camera_proposals(T, P, k, body, index, xy, pixel):
 
 def forward(older, last):
     """匀角速度和匀平移的搜索初值。不用于解算约束、插值或补写缺测帧。"""
-    R = last[:, :3] @ older[:, :3].T
-    return np.column_stack((R @ last[:, :3], 2*last[:, 3]-older[:, 3]))
+    from rigid_bundle import ensure_rotation
+    a, b = older[:, :3], last[:, :3]
+    ensure_rotation(np.stack((a, b)))
+    # 每次乘法在单位四元数上完成。直接连乘矩阵并将转置当逆会递推放大舍入误差。
+    q, p = Rotation.from_matrix(a), Rotation.from_matrix(b)
+    R = (p * q.inv() * p).as_matrix()
+    return np.column_stack((R, 2*last[:, 3]-older[:, 3]))
 
 
 def reobserve(pool, frame, previous, cameras, P, mask):

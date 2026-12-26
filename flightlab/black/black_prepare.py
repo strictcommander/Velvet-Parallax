@@ -95,6 +95,12 @@ def execute(log, stage, script, args, output):
 def initialize(args, log):
     folder = log.path
     root = Path(args.input).resolve(strict=True)
+    if (args.reference_camera is None) == (args.landmarks is None):
+        raise ValueError('需要指定独立场地基准或已经核实未移动的参考机位')
+    if args.landmarks is not None and args.regions is None:
+        raise ValueError('独立场地模式需指定全部机位的固定区域')
+    if args.reference_camera is not None and args.regions is not None:
+        raise ValueError('参考相机模式不接受场地固定区域')
     timing = acquisition(root, folder)
     supplied = folder/'source'
     supplied.mkdir()
@@ -108,7 +114,16 @@ def initialize(args, log):
     log.event('构建原生比较库')
     execute(log, '两组独立场景', 'calib_scene.py',
             ['--input', root, '--output', scene], scene)
-    options = [] if args.regions is None else ['--regions', Path(args.regions).resolve(strict=True)]
-    execute(log, '相机外部标定核对', 'calib_match.py',
-            [scene, '--camera-source', source, *options, '--output', cameras], cameras)
-    return cameras, scene
+    destination = folder/'anchor'
+    if args.landmarks is not None:
+        execute(log, '相机外部标定核对', 'calib_match.py',
+                [scene, '--camera-source', source, '--regions', Path(args.regions).resolve(strict=True),
+                 '--output', cameras], cameras)
+        execute(log, '场地基准重建', 'calib_anchor.py',
+                [scene, '--camera-source', source, '--landmarks', Path(args.landmarks).resolve(strict=True),
+                 '--output', destination], destination)
+    else:
+        execute(log, '指定参考相机', 'calib_reference.py',
+                ['--camera-source', source, '--reference-camera', args.reference_camera,
+                 '--output', destination], destination)
+    return destination, scene

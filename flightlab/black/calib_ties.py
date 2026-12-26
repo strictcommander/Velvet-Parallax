@@ -18,7 +18,11 @@ def check_file(p):
 def measurements(filename):
     with np.load(check_file(filename),allow_pickle=False) as data:
         f=data['frames']
-        if 'cameras' in data and data['cameras'].tolist()!=list(CAMS):raise ValueError('黑点观测机位顺序不符')
+        if 'cameras' in data:
+            # 原始逐帧跟踪保存从零开始的机位编号，独立测量文件也可以直接保存机位名。
+            keys=data['cameras']
+            expected=np.arange(len(CAMS)) if keys.dtype.kind in 'iu' else np.asarray(CAMS)
+            if not np.array_equal(keys,expected):raise ValueError('黑点观测机位顺序不符')
         if f.ndim!=1 or np.any(np.diff(f)<=0) or not np.isin(f,FRAMES[~VAL]).all():
             raise ValueError('仅允许开发时段，禁止读取外层留出数据')
         x=np.asarray(data['obs'],float)
