@@ -1,5 +1,9 @@
 # Velvet Parallax · 白点跟踪与三维测量
 
+## 新版入口
+
+- [v11](WhiteMarkerDetection/v11/README.md)　单次原图检测，多视角四孔定名，联合标定与分段留机复核。
+
 所有白点程序按版本保存在 [WhiteMarkerDetection](WhiteMarkerDetection/)。纯黑点的原 v11 和 v11.1 已分别迁往独立仓库的 v1 和 v1.1。两个项目各自编号。原图、标定、训练权重、实验记录和历史结果仍由项目持有者单独保管。
 
 ## 选择程序

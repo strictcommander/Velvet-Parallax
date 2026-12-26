@@ -1,0 +1,59 @@
+{
+  "name": "v11",
+  "family": "outline",
+  "method": "单次候选提取、动态与静态联合标定、分段留机验证",
+  "source": "programs/run.py",
+  "original": "从原始曝光重算光心相对位置、双径向畸变和四点构型",
+  "extension": "立体四孔标定、对称灰度中心、双向轮廓；无跨版本结果输入",
+  "weights": [
+    "HeatmapCNN/network.pt"
+  ],
+  "identities": [
+    "main_left",
+    "main_right",
+    "tail_left",
+    "tail_right"
+  ],
+  "queries": false,
+  "cameras": "按标定顺序提供原四机",
+  "training": "关联原拍摄段的训练权重，不作独立盲测",
+  "verification": "从四机预留时段逐一分离单机和其余机位独立定名",
+  "output": "逐点跟踪.csv、逐点三维.csv 和 measurements.npz",
+  "criteria": "所有实测白点，包括单视角和无可测深度的观测",
+  "packages": [
+    "vendor"
+  ],
+  "input_type": "frame_*.bmp + frames.csv",
+  "source_boundary": "本版仅依赖独立标定、固定权重和通用运行环境。每次只挂载本次原图，新建输出。",
+  "timestamp": "UTC+08:00",
+  "camera_support": "原机型四相机，三角化模型可处理任意两台及以上的有效观测",
+  "modules": [
+    "associate",
+    "back_edges",
+    "back_full",
+    "back_geometry",
+    "back_pose",
+    "body",
+    "candidates",
+    "fast_assign",
+    "field_calibration",
+    "field_frames",
+    "four_points",
+    "geometry",
+    "heat",
+    "independent_query",
+    "joint",
+    "landmark_measure",
+    "live_optics",
+    "matcher",
+    "outlines",
+    "pipeline",
+    "quarter",
+    "reconstruction",
+    "recording",
+    "replay",
+    "spot_optics",
+    "temporal",
+    "tracks"
+  ]
+}
