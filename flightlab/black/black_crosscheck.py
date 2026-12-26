@@ -10,19 +10,18 @@ def association_difference(frames, a, b):
     if a.shape != b.shape or a.shape[:2] != (len(frames), len(CAMERAS)):
         raise ValueError('身份指派形状不一致')
     counterpart = np.full_like(a, -1)
-    for i in range(len(frames)):
-        for c in range(len(CAMERAS)):
-            observed = b[i, c]
-            used = observed >= 0
-            ref = observed[used]
-            rows = np.flatnonzero(used)
-            cols = np.flatnonzero(a[i, c] >= 0)
-            if not len(ref) or not len(cols):
-                continue
-            v, u = np.where(a[i, c, cols, None] == ref[None])
-            if len(v) != len(np.unique(v)) or len(u) != len(np.unique(u)):
-                raise ValueError('一个原始测量分配给多个身份')
-            counterpart[i, c, cols[v]] = rows[u]
+    if a.ndim != 3 or a.dtype.kind != 'i' or b.dtype.kind != 'i':
+        raise ValueError('需要帧、机位、身份三维整数表')
+    # 候选号在原始图像库内全局唯一，直接求两次独立指派的交集即可。
+    ia, ib = np.where(a.ravel() >= 0)[0], np.where(b.ravel() >= 0)[0]
+    va, vb = a.ravel()[ia], b.ravel()[ib]
+    if len(va) != len(np.unique(va)) or len(vb) != len(np.unique(vb)):
+        raise ValueError('一个原始测量分配给多个身份')
+    _, left, right = np.intersect1d(va, vb, return_indices=True, assume_unique=True)
+    m = a.shape[2]
+    if not np.array_equal(ia[left]//m, ib[right]//m):
+        raise ValueError('同一原始暗峰跨越机位或帧号')
+    counterpart.flat[ia[left]] = ib[right] % m
     valid = counterpart >= 0
     conflict = valid & (np.arange(a.shape[2]) != counterpart)
     comparable = np.zeros_like(valid)
@@ -45,7 +44,7 @@ def camera_check(T, P, body, pool, full, held, triple, folder):
     ids = np.full(shape, -1, int)
     xyz = np.full(shape+(3,), np.nan)
     pose_xyz = np.full_like(xyz, np.nan)
-    support = np.zeros(shape, np.int8)
+    support = np.zeros(shape, np.int32)
     def check(solution, cameras):
         if (not np.array_equal(solution['frames'], frames)
                 or not np.array_equal(solution['cameras'], cameras)

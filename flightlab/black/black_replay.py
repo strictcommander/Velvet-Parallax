@@ -23,6 +23,7 @@ class Policy:
     margin: float = 9.21
     alpha: float = .01
     correlation: float = .88
+    conditional: bool = False
 
     def __post_init__(self):
         if (self.minimum < 4 or min(self.radius, self.scale, self.tolerance, self.descriptor) <= 0
@@ -92,7 +93,18 @@ def hypothesis(pool, frame, cameras, scene, policy, search, measured, history):
         return meta
     table = coincidence(views, body, chosen, policy.radius)
     meta['evidence'] = table
-    if table[:, 3].min() > np.log10(policy.alpha/len(FRAMES)):
+    factor = 1.
+    support = table[:, 3].min()
+    if policy.conditional:
+        # 两种构型、两个时序方向、拟合前和拟合后。初值的试验次数与全图搜索分开计算。
+        factor = 8.
+        if len(history) == 2:
+            _, pred_ids, pred_obs = views.assign(body, options[0], policy.radius)
+            fixed = dict(pose=options[0], ids=pred_ids, obs=pred_obs)
+            before = coincidence(views, body, fixed, policy.radius, predetermined=True)
+            meta['initial_evidence'] = before
+            support = min(support, before[:, 3].min())
+    if support > np.log10(policy.alpha/(len(FRAMES)*factor)):
         meta['status'] = '无法排除偶然重合'
         return meta
     tested = (continuity >= 0) & (chosen['ids'] >= 0)
@@ -128,13 +140,13 @@ def pack(outputs, scene, cameras):
                   frames=np.asarray([s['frame'] for s in outputs], int),
                   pose=np.full((n, 3, 4), np.nan), ids=np.full(dims, -1, np.int64),
                   obs=np.full(dims+(2,), np.nan), ambiguous=np.zeros(dims, bool),
-                  evidence=np.full((n, 4, 4), np.nan))
+                  evidence=np.full((n, 4, 4), np.nan), initial_evidence=np.full((n, 4, 4), np.nan))
     for key in ('route', 'status', 'seconds', 'tested', 'proposed', 'alternatives', 'gap', 'votes'):
         result[key] = np.asarray([s[key] for s in outputs])
     for key in ('score', 'iterations', 'continuity_count', 'continuity_conflict'):
         result[key] = np.asarray([s.get(key, np.nan) for s in outputs])
     for i, row in enumerate(outputs):
-        for key in ('pose', 'ids', 'obs', 'ambiguous', 'evidence'):
+        for key in ('pose', 'ids', 'obs', 'ambiguous', 'evidence', 'initial_evidence'):
             if key in row:
                 result[key][i] = row[key]
     result['reason'] = np.char.add(np.char.add(result['route'], ' · '), result['status'])

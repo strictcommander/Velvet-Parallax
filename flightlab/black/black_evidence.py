@@ -33,10 +33,11 @@ def chernoff(probability, count):
     return min(0., float(np.logaddexp(a+t, b).sum()-count*t))
 
 
-def coincidence(views, body, fit, radius, neighbors=12):
+def coincidence(views, body, fit, radius, neighbors=12, *, predetermined=False):
     """在各投影处，条件于第 k 近暗峰的距离，用局部均匀点模型估计重合数。
 
     计入多个检验尺度、全局初始四对身份排列和相机数量。被选中的暗峰没有再次拟合。
+    当且仅当投影已经在读取本帧前确定时，按一个固定假设检验。另行校正方向和分组次数。
     重叠圆、空间规律及同帧优化会造成相关性，须另作错配对照和跨机验证。
     """
     if radius <= 0 or neighbors < 2 or len(body) < 4:
@@ -54,7 +55,7 @@ def coincidence(views, body, fit, radius, neighbors=12):
         d = tree.query(uv[k], k=[rank])[0][:, 0]
         statistic.append((d, rank, dist[k]))
     scales = radius/np.array([8., 4., 2., 1.])
-    considered = max(size, fit.get('tested', 1), 1)
+    considered = 1 if predetermined else max(size, fit.get('tested', 1), 1)
     trials = log(len(scales)*considered)
     rows = []
     for scale in scales:

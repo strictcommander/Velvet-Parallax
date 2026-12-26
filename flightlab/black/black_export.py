@@ -65,6 +65,14 @@ def export(source, folder, *, scope, definition, unit, metric, timebase, input_r
         T, P, obs, body, pose = [z[k] for k in ('T', 'P', 'obs', 'body', 'pose')]
         reasons = z['reason'].tolist()
         keys = z['ids'].tolist()
+        source_ids = z['associations']
+        ambiguous = z['ambiguous']
+        if not np.array_equal(z['cameras'], CAMERAS):
+            raise ValueError('相机清单与冻结结果不一致')
+    if (source_ids.shape != obs.shape[:-1] or ambiguous.shape != source_ids.shape
+            or not np.array_equal(source_ids >= 0, np.isfinite(obs[..., 0]))
+            or np.any(source_ids < -1) or ambiguous.dtype != bool):
+        raise ValueError('每一条像素测量均需原始编号及争议标记')
     if len(reasons) != len(frames) or len(keys) != len(body) or len(set(keys)) != len(body):
         raise ValueError('身份或逐帧说明不完整')
     if not np.isfinite(body).all() or not all(isinstance(v, str) and v for v in reasons):
@@ -81,9 +89,9 @@ def export(source, folder, *, scope, definition, unit, metric, timebase, input_r
     direct = audit['direct']
     traced = audit['poses']['error_px']
     rows = []
-    with output(folder, '黑点位姿.csv', '帧号,相对秒,留出,有解,状态,有效点,直接三维点,X,Y,Z,横滚_deg,俯仰_deg,偏航_deg,qx,qy,qz,qw,R11,R12,R13,R21,R22,R23,R31,R32,R33') as poses, \
+    with output(folder, '黑点位姿.csv', '帧号,相对秒,留出,有解,状态,有效点,直接三维点,X,Y,Z,横滚_deg,俯仰_deg,偏航_deg,qx,qy,qz,qw,R11,R12,R13,R21,R22,R23,R31,R32,R33,几何状态,姿态条件数,争议观测数') as poses, \
          output(folder, '黑点坐标.csv', '帧号,身份,可见机数,三角测量状态,实测X,实测Y,实测Z,结构推算X,结构推算Y,结构推算Z') as positions, \
-         output(folder, '各机像素.csv', '帧号,相机,原始时钟,身份,已测,x左上,y左上,三角重投影_px,刚体重投影_px') as pixels:
+         output(folder, '各机像素.csv', '帧号,相机,原始时钟,身份,已测,x左上,y左上,三角重投影_px,刚体重投影_px,原始暗峰编号,身份争议,原图文件') as pixels:
         for i, f in enumerate(frames):
             u = obs[i]
             seen = np.isfinite(u[..., 0])
@@ -95,13 +103,16 @@ def export(source, folder, *, scope, definition, unit, metric, timebase, input_r
             parameters = [*h[:, 3], *euler, *Rotation.from_matrix(h[:, :3]).as_quat(),
                           *h[:, :3].ravel()] if solved[i] else [None]*19
             poses([f, sec, int(holdout(f)), int(solved[i]), reasons[i],
-                   seen.sum(), tri.sum(), *parameters])
+                   seen.sum(), tri.sum(), *parameters, audit['poses']['status'][i],
+                   audit['poses']['condition'][i], int((ambiguous[i] & seen).sum())])
             model = body @ pose[i, :, :3].T + pose[i, :, 3]
             for k, name in enumerate(keys):
                 positions([f, name, seen[:, k].sum(), direct['status'][i, k], *xyz[k], *model[k]])
                 for c, cam in enumerate(CAMERAS):
                     pixels([f, cam, ticks[f-135, c], name, int(seen[c, k]), *u[c, k],
-                            direct['error_px'][i, k, c], traced[i, c, k]])
+                            direct['error_px'][i, k, c], traced[i, c, k],
+                            source_ids[i,c,k] if seen[c,k] else None, int(ambiguous[i,c,k]),
+                            f'{cam}/frame_{int(f):06d}.bmp'])
             rows.append(dict(frame=f, t=sec, held=bool(holdout(f)), h=h, euler=euler,
                         reason=reasons[i], xyz=[[k,*xyz[k]] for k in np.flatnonzero(tri)],
                         uv=[[[k,*u[c,k]] for k in np.flatnonzero(seen[c])] for c in range(len(CAMERAS))]))
