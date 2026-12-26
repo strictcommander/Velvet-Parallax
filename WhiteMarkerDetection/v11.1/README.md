@@ -1,0 +1,29 @@
+# v11.1 · 白孔独立重建
+
+本版按 135 至 870 帧处理四路同步 4096 × 3000 灰度 BMP。每次从原图开始，热图只指定搜索窗口。程序在原分辨率测量白孔边缘，用多机立体交会和四个白孔的翼展几何确定初始身份，最后用对称灰度拟合中心。标记与轮廓分列。
+
+## 运行
+
+项目根目录下准备 WhiteMarkerDetection/v11.1、input、Model 和 Calibration/independent。软件环境见 dependencies。原图根目录内每个机位含 frames.csv 和同步 BMP。参数文件来自独立场地勘测，运行时只读。四机顺序与原始标定一致。
+
+```bash
+python -Bu WhiteMarkerDetection/v11.1/programs/run.py --check
+python -Bu WhiteMarkerDetection/v11.1/programs/run.py \
+  --camera-source Calibration/independent/cameras_raw4096.json \
+  --landmarks Calibration/independent/station_landmarks.json \
+  --workers 12 --cameras BC-PC01-C0 BC-PC01-C1 BC-PC08-C0 BC-PC08-C1
+```
+
+工作区外安装 Python 依赖。共享 GPU 服务器须经资源调度。每次新建 results 和 tmp 子目录，支持 --output-root 指定项目内的独立输出父目录。检查命令不加载原图、网络权重或测量参数。
+
+## 结果与限制
+
+从首帧起每 16 帧一组，每五组留出第三组。仅用开发段的固定地标及动态白孔联合估计各机转角、等焦距、主点与两阶径向畸变。按外部记录固定三台未转向相机的光心，允许转向相机光心随角度一同重估。外部勘测系、四孔基座系分别保存。米制尺度依赖勘测假设。
+
+- status.json 记录总墙钟，stages.jsonl 分列计算阶段。拍摄时间戳单独保留。
+- camera_models.npz 保存标定前后相机及训练点，joint.json 报告光心差异、场地复测和联合求解收敛。
+- field_cross.npz 按完整场地地标留出复核，使用固定的动态对应，不能当成全流程独立盲测。
+- rigid_metrics.json 和逐点刚体复核.csv 分列直接交会误差、刚体模型误差与姿态来源。
+- 逐点跟踪.csv、逐点三维.csv、飞机姿态.csv 保留缺测和来源。无双目观测的白孔不填写三维坐标。
+- strict_view.npz 将每台相机和其他三机分别重新定名，对留段中能独立确认的同名点比较预测位置。无法独立定名和不可交会的情形分别统计。
+- 留出段只隔离本轮几何估计。已有热图网络与同一批影像相关，不能视作新拍摄盲测。重投影误差反映几何一致性，不能取代实物真值。
