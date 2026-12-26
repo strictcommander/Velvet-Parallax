@@ -120,7 +120,10 @@ def checks(z, frames, cams):
 def load_input(root):
     seal=read(root/"封存.json")
     protocol=read(root/"黑点模型/参数与评估规则.json")
-    require(seal["version"]=="v11" and protocol==seal["protocol"],"封存协议不同")
+    # 两个独立封存沿用同一份导出约定，分别核对版本与参数，禁止用一个目录的协议评另一个目录。
+    version=seal["version"]
+    require(version in ("v11","v11.1") and protocol["version"]==version
+            and protocol==seal["protocol"],"封存版本或协议不同")
     s = protocol["settings"]
     frames = np.arange(s["first_frame"],s["last_frame"]+1)
     held = ((frames-135)//16)%5==2
