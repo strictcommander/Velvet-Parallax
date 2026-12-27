@@ -1,0 +1,31 @@
+{
+  "name": "v12.24",
+  "files": [
+    "backing.py",
+    "calibration_io.py",
+    "camera_geometry.py",
+    "circles.py",
+    "consensus.py",
+    "crossfit.py",
+    "edge.py",
+    "extremal.cpp",
+    "faithful.py",
+    "field_calibration.py",
+    "identity_core.py",
+    "identity_report.py",
+    "kernels.py",
+    "linkage.py",
+    "measure.py",
+    "motion_support.py",
+    "outputs.py",
+    "pixel_component.py",
+    "radiance.py",
+    "source.py",
+    "stereo.py",
+    "symmetry.py"
+  ],
+  "weights": [],
+  "entry": "programs/run.py",
+  "source": "独立相机、场地资料、原始灰度序列和时钟",
+  "output": "每次独立建图和编号，身份和目标归属分开"
+}
